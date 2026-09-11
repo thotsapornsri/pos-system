@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { Login } from './components/Login';
+import { ResetPassword } from './components/ResetPassword';
 import { SetupNeeded } from './components/SetupNeeded';
 import { Shell } from './components/Shell';
 import { isSupabaseConfigured } from './lib/supabaseClient';
@@ -21,6 +22,10 @@ function Root() {
   // Avoid flashing the login screen while the initial Supabase session check
   // (whether a saved session exists) is still in flight.
   if (pos.authLoading) return null;
+  // Checked before currentUser: a password-recovery link signs the user in
+  // with a temporary session too, but they still need to set a new password
+  // before landing in the Shell.
+  if (pos.passwordRecoveryMode) return <ResetPassword />;
   if (!pos.currentUser) return <Login />;
 
   // Once signed in, wait for the first load of master data (products,

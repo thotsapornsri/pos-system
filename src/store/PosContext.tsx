@@ -156,6 +156,24 @@ interface PosState {
   loginEmail: string;
   loginPassword: string;
   loginError: boolean;
+  /** Set when a session exists but the matching profiles row couldn't be
+   * loaded — distinct from loginError (wrong credentials), so the message
+   * shown doesn't wrongly imply the password was incorrect. */
+  sessionError: boolean;
+
+  /** True while the Login screen shows the "forgot password" email form. */
+  forgotMode: boolean;
+  /** True while a resetPasswordForEmail call is in flight. */
+  resetBusy: boolean;
+  /** True once the reset email was sent, so Login can show a confirmation. */
+  resetSent: boolean;
+  resetError: string | null;
+
+  /** True when the app loaded from a password-recovery email link — shows
+   * the "set a new password" screen instead of Login/Shell. */
+  passwordRecoveryMode: boolean;
+  updatePasswordBusy: boolean;
+  updatePasswordError: string | null;
 
   /** True while an invite-user request is in flight. */
   inviteBusy: boolean;
@@ -218,6 +236,16 @@ function initialState(): PosState {
     loginEmail: '',
     loginPassword: '',
     loginError: false,
+    sessionError: false,
+
+    forgotMode: false,
+    resetBusy: false,
+    resetSent: false,
+    resetError: null,
+
+    passwordRecoveryMode: false,
+    updatePasswordBusy: false,
+    updatePasswordError: null,
 
     inviteBusy: false,
     inviteError: null,
@@ -281,6 +309,8 @@ export interface PosApi extends PosState {
 
   login: () => void;
   logout: () => void;
+  requestPasswordReset: () => void;
+  updatePassword: (newPassword: string) => void;
   setView: (v: View) => void;
   toggleMenu: (key: ExpandableMenu) => void;
   toggleSidebar: () => void;
@@ -494,10 +524,14 @@ export function PosProvider({ children }: { children: ReactNode }) {
         .maybeSingle();
       if (cancelled) return;
       if (error || !data) {
-        // Signed in with Supabase but no profiles row yet (e.g. the Owner
-        // hasn't created one for this account) — don't show a broken shell.
+        // Signed in with Supabase (the password was correct) but the
+        // profiles row couldn't be loaded — e.g. a transient RLS/DB issue,
+        // or the Owner hasn't created a profile for this account yet.
+        // Distinct from loginError (wrong credentials) so the message
+        // doesn't wrongly tell a correctly-typed-password user they got it
+        // wrong — don't show a broken shell either way.
         await supabase.auth.signOut();
-        set({ currentUser: null, authLoading: false, loginBusy: false, loginError: true });
+        set({ currentUser: null, authLoading: false, loginBusy: false, sessionError: true });
         return;
       }
       set({
@@ -505,11 +539,16 @@ export function PosProvider({ children }: { children: ReactNode }) {
         authLoading: false,
         loginBusy: false,
         loginError: false,
+        sessionError: false,
         ...(resetView ? { view: 'home' as View } : {}),
       });
     };
 
     const { data: sub } = supabase.auth.onAuthStateChange((event, session) => {
+      // A password-recovery email link signs the user in with a temporary
+      // session — show the "set a new password" screen instead of jumping
+      // straight into the Shell.
+      if (event === 'PASSWORD_RECOVERY') set({ passwordRecoveryMode: true });
       // Only jump to Home on an actual sign-in, not on background token
       // refreshes (which fire this same callback roughly hourly).
       void applySession(session?.user.id, event === 'SIGNED_IN');
@@ -524,7 +563,7 @@ export function PosProvider({ children }: { children: ReactNode }) {
 
   /* ---------- session ---------- */
   const login = () => {
-    set({ loginBusy: true, loginError: false });
+    set({ loginBusy: true, loginError: false, sessionError: false });
     supabase.auth
       .signInWithPassword({ email: state.loginEmail.trim(), password: state.loginPassword })
       .then(({ error }) => {
@@ -534,9 +573,31 @@ export function PosProvider({ children }: { children: ReactNode }) {
       });
   };
 
+  const requestPasswordReset = () => {
+    const email = state.loginEmail.trim();
+    if (!email) {
+      set({ resetError: t.resetEmailRequired });
+      return;
+    }
+    set({ resetBusy: true, resetError: null, resetSent: false });
+    supabase.auth.resetPasswordForEmail(email, { redirectTo: window.location.origin }).then(({ error }) => {
+      set(error ? { resetBusy: false, resetError: error.message } : { resetBusy: false, resetSent: true });
+    });
+  };
+
+  const updatePassword = (newPassword: string) => {
+    set({ updatePasswordBusy: true, updatePasswordError: null });
+    supabase.auth.updateUser({ password: newPassword }).then(({ error }) => {
+      if (error) set({ updatePasswordBusy: false, updatePasswordError: error.message });
+      // Session is already authenticated post-recovery-link, so clearing
+      // this just falls through to the normal Shell/dataLoading flow.
+      else set({ updatePasswordBusy: false, passwordRecoveryMode: false });
+    });
+  };
+
   const logout = () => {
     void supabase.auth.signOut();
-    set({ loginEmail: '', loginPassword: '', loginError: false });
+    set({ loginEmail: '', loginPassword: '', loginError: false, sessionError: false, forgotMode: false, resetSent: false, resetError: null });
   };
 
   const setView = (v: View) => set({ view: v });
@@ -1129,6 +1190,8 @@ export function PosProvider({ children }: { children: ReactNode }) {
         set,
         login,
         logout,
+        requestPasswordReset,
+        updatePassword,
         setView,
         toggleMenu,
         toggleSidebar,
