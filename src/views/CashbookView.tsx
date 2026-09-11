@@ -1,11 +1,14 @@
 import { useState } from 'react';
 import { usePos } from '../store/PosContext';
-import { totalsFor, type CashPeriodKey } from '../lib/cashbookStats';
+import { drillLevelsFor, groupIntoBuckets, totalsFor, type CashBucket, type CashPeriodKey, type DrillLevel } from '../lib/cashbookStats';
 import { today } from '../lib/format';
 import { Icon } from '../components/ui/Icon';
 import { EditDeleteActions } from '../components/ui/primitives';
+import type { CashEntry } from '../types';
 
 const PERIODS: CashPeriodKey[] = ['day', 'week', 'month', 'year'];
+const BUCKET_COLS = '1.6fr 1fr 1fr 1fr';
+const ENTRY_COLS = '1fr 1fr 1.4fr 1.4fr 1fr auto';
 
 function AddEntryForm({ onClose }: { onClose: () => void }) {
   const pos = usePos();
@@ -106,6 +109,106 @@ function AddEntryForm({ onClose }: { onClose: () => void }) {
   );
 }
 
+/** The flat, detailed entry table — used for the "day" period tab directly,
+ * and nested inside the innermost expanded day row when drilling down from
+ * week/month/year. */
+function EntryList({ entries }: { entries: CashEntry[] }) {
+  const pos = usePos();
+  const { t } = pos;
+  const canManage = pos.hasPerm('cashbook');
+  const sorted = [...entries].sort((a, b) => (a.date < b.date ? 1 : -1));
+
+  return (
+    <div className="card table-list">
+      <div className="grid-head" style={{ gridTemplateColumns: ENTRY_COLS, background: 'transparent', fontSize: 11.5, padding: '14px 20px' }}>
+        <div>{t.entryDate}</div>
+        <div>{t.entryType}</div>
+        <div>{t.entryCategory}</div>
+        <div>{t.entryNote}</div>
+        <div className="num">{t.entryAmount}</div>
+        {canManage && <div>{t.actionsCol}</div>}
+      </div>
+
+      {sorted.map((e) => (
+        <div key={e.id} className="grid-row" style={{ gridTemplateColumns: ENTRY_COLS }}>
+          <div style={{ color: 'var(--text-muted)' }}>{e.date}</div>
+          <div style={{ color: e.type === 'income' ? 'var(--success)' : 'var(--danger)', fontWeight: 700 }}>
+            {e.type === 'income' ? t.income : t.expense}
+          </div>
+          <div>{e.category || '—'}</div>
+          <div className="truncate" style={{ color: 'var(--text-muted)' }}>
+            {e.note || '—'}
+          </div>
+          <div className="num" style={{ fontWeight: 700 }}>
+            {pos.fmt(e.amount)}
+          </div>
+          {canManage && (
+            <button
+              type="button"
+              className="icon-btn icon-btn--danger"
+              aria-label={`${t.actionsCol} ${e.category || e.date}`}
+              onClick={() => pos.deleteCashEntry(e.id)}
+            >
+              <Icon name="trash" size={14} />
+            </button>
+          )}
+        </div>
+      ))}
+      {sorted.length === 0 && <p className="empty">{t.noEntriesYet}</p>}
+    </div>
+  );
+}
+
+/** One row of a drill-down bucket (a month, week, or day summed total).
+ * Clicking it expands into the next level down — either finer buckets
+ * (indented, same grid) or, at the bottom, the actual entries. */
+function BucketRow({ bucket, entries, levels, depth }: { bucket: CashBucket; entries: CashEntry[]; levels: DrillLevel[]; depth: number }) {
+  const pos = usePos();
+  const [expanded, setExpanded] = useState(false);
+  const bucketEntries = entries.filter((e) => {
+    const d = new Date(e.date);
+    return d >= bucket.start && d < bucket.end;
+  });
+  const nextLevels = levels.slice(1);
+
+  return (
+    <>
+      <button
+        type="button"
+        className="grid-row grid-row--hover"
+        style={{ gridTemplateColumns: BUCKET_COLS, width: '100%', textAlign: 'left', border: 0, background: 'none', cursor: 'pointer', paddingLeft: 20 + depth * 18 }}
+        onClick={() => setExpanded((v) => !v)}
+        aria-expanded={expanded}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 700 }}>
+          <Icon name="chevronRight" size={12} strokeWidth={2} style={{ transform: expanded ? 'rotate(90deg)' : 'none', flex: 'none' }} />
+          {bucket.label}
+        </div>
+        <div className="num" style={{ color: 'var(--success)' }}>
+          {pos.fmt(bucket.income)}
+        </div>
+        <div className="num" style={{ color: 'var(--danger)' }}>
+          {pos.fmt(bucket.expense)}
+        </div>
+        <div className="num" style={{ fontWeight: 700, color: bucket.net >= 0 ? 'var(--accent)' : 'var(--danger)' }}>
+          {pos.fmt(bucket.net)}
+        </div>
+      </button>
+
+      {expanded &&
+        (nextLevels.length > 0 ? (
+          groupIntoBuckets(bucketEntries, bucket.start, bucket.end, nextLevels[0]).map((b) => (
+            <BucketRow key={b.key} bucket={b} entries={bucketEntries} levels={nextLevels} depth={depth + 1} />
+          ))
+        ) : (
+          <div style={{ padding: '4px 20px 14px', paddingLeft: 20 + depth * 18 + 14 }}>
+            <EntryList entries={bucketEntries} />
+          </div>
+        ))}
+    </>
+  );
+}
+
 function CashEntriesPanel() {
   const pos = usePos();
   const { t } = pos;
@@ -114,34 +217,37 @@ function CashEntriesPanel() {
   const [showForm, setShowForm] = useState(false);
 
   const totals = totalsFor(pos.cashEntries, period);
-  const { start, end } = (() => {
-    // Same range logic as totalsFor — re-derived here just to filter the
-    // entry list below, so it stays visually consistent with the totals.
+  const levels = drillLevelsFor(period);
+  const rangeStart = (() => {
     const now = new Date();
-    if (period === 'day') {
-      const s = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-      const e = new Date(s);
-      e.setDate(s.getDate() + 1);
-      return { start: s, end: e };
-    }
+    if (period === 'day') return new Date(now.getFullYear(), now.getMonth(), now.getDate());
     if (period === 'week') {
       const s = new Date(now.getFullYear(), now.getMonth(), now.getDate());
       s.setDate(s.getDate() - ((s.getDay() + 6) % 7));
-      const e = new Date(s);
-      e.setDate(s.getDate() + 7);
-      return { start: s, end: e };
+      return s;
     }
-    if (period === 'month') {
-      return { start: new Date(now.getFullYear(), now.getMonth(), 1), end: new Date(now.getFullYear(), now.getMonth() + 1, 1) };
-    }
-    return { start: new Date(now.getFullYear(), 0, 1), end: new Date(now.getFullYear() + 1, 0, 1) };
+    if (period === 'month') return new Date(now.getFullYear(), now.getMonth(), 1);
+    return new Date(now.getFullYear(), 0, 1);
   })();
-  const entries = pos.cashEntries
-    .filter((e) => {
-      const d = new Date(e.date);
-      return d >= start && d < end;
-    })
-    .sort((a, b) => (a.date < b.date ? 1 : -1));
+  const rangeEnd = (() => {
+    const now = new Date();
+    if (period === 'day') {
+      const e = new Date(rangeStart);
+      e.setDate(e.getDate() + 1);
+      return e;
+    }
+    if (period === 'week') {
+      const e = new Date(rangeStart);
+      e.setDate(e.getDate() + 7);
+      return e;
+    }
+    if (period === 'month') return new Date(now.getFullYear(), now.getMonth() + 1, 1);
+    return new Date(now.getFullYear() + 1, 0, 1);
+  })();
+  const entriesInRange = pos.cashEntries.filter((e) => {
+    const d = new Date(e.date);
+    return d >= rangeStart && d < rangeEnd;
+  });
 
   return (
     <>
@@ -194,43 +300,21 @@ function CashEntriesPanel() {
         </div>
       </div>
 
-      <div className="card table-list">
-        <div className="grid-head" style={{ gridTemplateColumns: '1fr 1fr 1.4fr 1.4fr 1fr auto', background: 'transparent', fontSize: 11.5, padding: '14px 20px' }}>
-          <div>{t.entryDate}</div>
-          <div>{t.entryType}</div>
-          <div>{t.entryCategory}</div>
-          <div>{t.entryNote}</div>
-          <div className="num">{t.entryAmount}</div>
-          {canManage && <div>{t.actionsCol}</div>}
-        </div>
-
-        {entries.map((e) => (
-          <div key={e.id} className="grid-row" style={{ gridTemplateColumns: '1fr 1fr 1.4fr 1.4fr 1fr auto' }}>
-            <div style={{ color: 'var(--text-muted)' }}>{e.date}</div>
-            <div style={{ color: e.type === 'income' ? 'var(--success)' : 'var(--danger)', fontWeight: 700 }}>
-              {e.type === 'income' ? t.income : t.expense}
-            </div>
-            <div>{e.category || '—'}</div>
-            <div className="truncate" style={{ color: 'var(--text-muted)' }}>
-              {e.note || '—'}
-            </div>
-            <div className="num" style={{ fontWeight: 700 }}>
-              {pos.fmt(e.amount)}
-            </div>
-            {canManage && (
-              <button
-                type="button"
-                className="icon-btn icon-btn--danger"
-                aria-label={`${t.actionsCol} ${e.category || e.date}`}
-                onClick={() => pos.deleteCashEntry(e.id)}
-              >
-                <Icon name="trash" size={14} />
-              </button>
-            )}
+      {levels.length === 0 ? (
+        <EntryList entries={entriesInRange} />
+      ) : (
+        <div className="card table-list">
+          <div className="grid-head" style={{ gridTemplateColumns: BUCKET_COLS, background: 'transparent', fontSize: 11.5, padding: '14px 20px' }}>
+            <div>{t.periodCol}</div>
+            <div className="num">{t.totalIncome}</div>
+            <div className="num">{t.totalExpense}</div>
+            <div className="num">{t.netCashflow}</div>
           </div>
-        ))}
-        {entries.length === 0 && <p className="empty">{t.noEntriesYet}</p>}
-      </div>
+          {groupIntoBuckets(entriesInRange, rangeStart, rangeEnd, levels[0]).map((b) => (
+            <BucketRow key={b.key} bucket={b} entries={entriesInRange} levels={levels} depth={0} />
+          ))}
+        </div>
+      )}
     </>
   );
 }
