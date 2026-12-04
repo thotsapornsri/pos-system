@@ -12,13 +12,13 @@ export function ProductsView() {
 
   const query = pos.productSearch.trim().toLowerCase();
   const rows = pos.products.filter((p) => !query || p.name.toLowerCase().includes(query));
-  const cols = canManage ? '1fr 1.8fr 1fr 1fr 1fr 1fr 1fr' : '1fr 1.8fr 1fr 1fr 1fr 1fr';
+  const cols = canManage ? '1fr 1.8fr 1fr 1fr 0.9fr 1fr 0.8fr 0.8fr 1.1fr' : '1fr 1.8fr 1fr 1fr 0.9fr 1fr 0.8fr 0.8fr';
 
   const doExportExcel = () =>
     exportCSV(
       'products.csv',
-      [t.productCol, t.categoryCol, t.priceCol, t.stockCol, t.unitCol, t.productDescription],
-      rows.map((p) => [p.name, p.cat, pos.fmt(p.price), p.stock, p.unit, p.description]),
+      [t.productCol, t.categoryCol, t.fullPriceCol, t.discountCol, t.netPriceCol, t.stockCol, t.unitCol, t.productDescription],
+      rows.map((p) => [p.name, p.cat, pos.fmt(p.fullPrice), pos.fmt(p.discount), pos.fmt(p.price), p.stock, p.unit, p.description]),
     );
 
   const openAdd = () =>
@@ -29,6 +29,8 @@ export function ProductsView() {
         code: nextProductCode(pos.products),
         name: '',
         cat: pos.categories[0]?.name ?? '',
+        fullPrice: 0,
+        discount: 0,
         price: 0,
         stock: 0,
         unit: 'ชิ้น',
@@ -82,7 +84,9 @@ export function ProductsView() {
           <div>{t.productCode}</div>
           <div>{t.productCol}</div>
           <div>{t.categoryCol}</div>
-          <div className="num">{t.priceCol}</div>
+          <div className="num">{t.fullPriceCol}</div>
+          <div className="num">{t.discountCol}</div>
+          <div className="num">{t.netPriceCol}</div>
           <div className="num">{t.stockCol}</div>
           <div>{t.unitCol}</div>
           {canManage && <div>{t.actionsCol}</div>}
@@ -106,6 +110,12 @@ export function ProductsView() {
             </div>
             <div>
               <span className="tag">{p.cat}</span>
+            </div>
+            <div className="num" style={{ color: 'var(--text-muted)' }}>
+              {pos.fmt(p.fullPrice)}
+            </div>
+            <div className="num" style={{ color: p.discount > 0 ? 'var(--danger)' : 'var(--text-dim)' }}>
+              {p.discount > 0 ? `-${pos.fmt(p.discount)}` : '—'}
             </div>
             <div className="num" style={{ fontWeight: 700 }}>
               {pos.fmt(p.price)}

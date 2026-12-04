@@ -84,6 +84,11 @@ export function SalesView() {
                   </span>
                   <span style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                     <span>
+                      {p.discount > 0 && (
+                        <span style={{ display: 'block', fontSize: 10.5, color: 'var(--text-dim)', textDecoration: 'line-through' }}>
+                          {pos.fmt(p.fullPrice)}
+                        </span>
+                      )}
                       <span style={{ display: 'block', fontSize: 12.5, fontWeight: 700, color: 'var(--accent)' }}>
                         {pos.fmt(p.price)}
                       </span>

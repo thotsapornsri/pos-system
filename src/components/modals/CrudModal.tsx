@@ -1,6 +1,7 @@
 import { ROLE_NAMES } from '../../data/seed';
 import type { Translation } from '../../i18n/translations';
 import { usePos } from '../../store/PosContext';
+import { netPrice } from '../../store/queries/useProducts';
 import type { Category, CrudModalState } from '../../types';
 
 const CASH_TYPE_OPTIONS = ['income', 'expense'] as const;
@@ -11,6 +12,8 @@ interface FieldDef {
   type?: 'text' | 'number';
   options?: { value: string; label: string }[];
   readOnly?: boolean;
+  /** Display-only field whose value is derived from the others (never saved from the input). */
+  compute?: (data: CrudModalState['data']) => string | number;
 }
 
 function fieldsFor(modal: CrudModalState, t: Translation, categories: Category[]): { title: string; fields: FieldDef[] } {
@@ -26,7 +29,15 @@ function fieldsFor(modal: CrudModalState, t: Translation, categories: Category[]
             label: t.categoryCol,
             options: categories.map((c) => ({ value: c.name, label: c.name })),
           },
-          { key: 'price', label: t.priceCol, type: 'number' },
+          { key: 'fullPrice', label: t.fullPriceCol, type: 'number' },
+          { key: 'discount', label: t.discountCol, type: 'number' },
+          {
+            key: 'netPrice',
+            label: t.netPriceCol,
+            type: 'number',
+            readOnly: true,
+            compute: (d) => netPrice(Number(d.fullPrice), Number(d.discount)).toFixed(2),
+          },
           { key: 'stock', label: t.stockCol, type: 'number' },
           { key: 'unit', label: t.unitCol },
           { key: 'description', label: t.productDescription },
@@ -115,7 +126,7 @@ export function CrudModal() {
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12, marginBottom: 20 }}>
           {fields.map((f) => {
-            const value = modal.data[f.key] ?? (f.type === 'number' ? 0 : '');
+            const value = f.compute ? f.compute(modal.data) : (modal.data[f.key] ?? (f.type === 'number' ? 0 : ''));
             return (
               <label key={f.key}>
                 <span className="field-label field-label--xs" style={{ display: 'block' }}>

@@ -44,7 +44,13 @@ export interface Product {
   id: number;
   code: string;
   name: string;
+  /** Net price actually charged (fullPrice - discount) — what the cart,
+   * sales records, receipts and reports all use. */
   price: number;
+  /** List price before discount. */
+  fullPrice: number;
+  /** Discount amount in currency units (not a percentage). */
+  discount: number;
   /** A category name (Category.name), not a fixed enum — see Category. */
   cat: string;
   grad: string;

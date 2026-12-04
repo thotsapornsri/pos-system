@@ -15,6 +15,7 @@ import {
   PRODUCTS_KEY,
   deleteProductRow,
   insertProduct,
+  netPrice,
   setProductStock,
   updateProductRow,
   useProductsQuery,
@@ -685,7 +686,14 @@ export function PosProvider({ children }: { children: ReactNode }) {
     const run = async () => {
       if (type === 'product') {
         const d = data as unknown as Product;
-        const fields = { code: d.code, name: d.name, price: d.price, cat: d.cat, initial: d.initial, stock: d.stock, unit: d.unit, description: d.description };
+        // `price` (what's actually charged everywhere) is always derived
+        // from fullPrice - discount here, never typed directly.
+        const fullPrice = Number(d.fullPrice) || 0;
+        const discount = Number(d.discount) || 0;
+        const fields = {
+          code: d.code, name: d.name, fullPrice, discount, price: netPrice(fullPrice, discount),
+          cat: d.cat, initial: d.initial, stock: d.stock, unit: d.unit, description: d.description,
+        };
         // `id` is a GENERATED ALWAYS identity column — Postgres rejects an
         // UPDATE that includes it at all, even unchanged, so it must never
         // be spread into the patch payload (same for materials/vendors below).
@@ -806,6 +814,8 @@ export function PosProvider({ children }: { children: ReactNode }) {
       code: nextProductCode(products),
       name: `${p.name} (${t.copySuffix})`,
       price: p.price,
+      fullPrice: p.fullPrice,
+      discount: p.discount,
       cat: p.cat,
       grad: p.grad,
       initial: p.initial,
