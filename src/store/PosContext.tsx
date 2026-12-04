@@ -135,7 +135,7 @@ import type {
 } from '../types';
 
 export type ExpandableMenu = 'reports' | 'users' | 'purchasing' | 'cashbook';
-export type ReportTab = 'daily' | 'monthly' | 'yearly' | 'stock' | 'movement';
+export type ReportTab = 'daily' | 'items' | 'monthly' | 'yearly' | 'stock' | 'movement';
 export type UsersTab = 'list' | 'roles';
 export type ProcTab = 'pr' | 'po' | 'gr' | 'vendor';
 export type BomTab = 'bom' | 'materials';

@@ -143,6 +143,36 @@ export function worstSellers(sales: Sale[], products: Product[], n = 4): [string
     .slice(0, n);
 }
 
+/** YYYY-MM-DD in the browser's local timezone (not UTC — toISOString would
+ * put a 6am Bangkok sale on the previous day). */
+export function localDateStr(d: Date): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+export interface ItemSalesRow {
+  name: string;
+  qty: number;
+  total: number;
+}
+
+/** Per-menu-item totals for one local calendar day, highest revenue first
+ * (qty breaks ties). Grouped by product id where known, so a product
+ * renamed mid-day still counts as one line. */
+export function itemSalesForDay(sales: Sale[], dateStr: string): ItemSalesRow[] {
+  const map = new Map<string, ItemSalesRow>();
+  for (const s of sales) {
+    if (localDateStr(new Date(s.createdAt)) !== dateStr) continue;
+    for (const it of s.items) {
+      const key = it.productId != null ? `id:${it.productId}` : `name:${it.productName}`;
+      const row = map.get(key) ?? { name: it.productName, qty: 0, total: 0 };
+      row.qty += it.qty;
+      row.total += it.lineTotal;
+      map.set(key, row);
+    }
+  }
+  return Array.from(map.values()).sort((a, b) => b.total - a.total || b.qty - a.qty);
+}
+
 export function dailyRows(sales: Sale[], now = new Date()): [string, number, number][] {
   const rows: [string, number, number][] = [];
   for (let i = 6; i >= 0; i--) {

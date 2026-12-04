@@ -1,4 +1,6 @@
+import { useState } from 'react';
 import { exportCSV, exportPDF } from '../lib/export';
+import { itemSalesForDay, localDateStr } from '../lib/salesStats';
 import { usePos } from '../store/PosContext';
 import { useSalesStats } from '../hooks/useSalesStats';
 import { Icon } from '../components/ui/Icon';
@@ -84,9 +86,23 @@ export function ReportsView() {
   const stockRows = pos.products.map((p) => [p.name, `${p.stock} ${p.unit}`, pos.fmt(p.price * p.stock)]);
   const movementRows = pos.movements.slice(0, 20);
 
+  const [itemDate, setItemDate] = useState(() => localDateStr(new Date()));
+  const itemSales = itemSalesForDay(pos.sales, itemDate);
+  const itemTotalQty = itemSales.reduce((n, r) => n + r.qty, 0);
+  const itemTotalSales = itemSales.reduce((n, r) => n + r.total, 0);
+  const shiftItemDate = (days: number) => {
+    const [y, m, d] = itemDate.split('-').map(Number);
+    setItemDate(localDateStr(new Date(y, m - 1, d + days)));
+  };
+
   const exportCurrent = () => {
     const map = {
       daily: [t.dailySales, [t.colDate, t.colOrders, t.colRevenue], dailyRows],
+      items: [
+        `${t.itemSalesReport} ${itemDate}`,
+        ['#', t.colItem, t.colQtySold, t.colTotalSales],
+        itemSales.map((r, i) => [i + 1, r.name, r.qty, r.total.toFixed(2)]),
+      ],
       monthly: [t.monthlySales, [t.colMonth, t.colRevenue], monthlyRows],
       yearly: [t.yearlySales, [t.colYear, t.colRevenue], yearlyRows],
       stock: [t.stockReport, [t.colItem, t.colQty, t.colValue], stockRows],
@@ -125,6 +141,68 @@ export function ReportsView() {
 
       {tab === 'daily' && (
         <ReportTable title={t.dailySales} cols={[t.colDate, t.colOrders, t.colRevenue]} gridTemplate="1fr 1fr 1fr" rows={dailyRows} align={['left', 'right', 'right']} />
+      )}
+      {tab === 'items' && (
+        <div className="card card--pad">
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, marginBottom: 12, flexWrap: 'wrap' }}>
+            <h3 className="card-title" style={{ margin: 0 }}>
+              {t.itemSalesReport}
+            </h3>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <button type="button" className="icon-btn" aria-label={t.prevDay} onClick={() => shiftItemDate(-1)}>
+                <Icon name="chevronLeft" size={14} />
+              </button>
+              <input className="input input--sm" type="date" value={itemDate} onChange={(e) => e.target.value && setItemDate(e.target.value)} />
+              <button type="button" className="icon-btn" aria-label={t.nextDay} onClick={() => shiftItemDate(1)}>
+                <Icon name="chevronRight" size={14} />
+              </button>
+            </div>
+          </div>
+
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: '40px 2fr 1fr 1fr',
+              gap: 16,
+              padding: '8px 0',
+              fontSize: 11,
+              fontWeight: 700,
+              color: 'var(--text-dim)',
+              textTransform: 'uppercase',
+              borderBottom: '1px solid var(--border-soft)',
+            }}
+          >
+            <div>#</div>
+            <div>{t.colItem}</div>
+            <div className="num">{t.colQtySold}</div>
+            <div className="num">{t.colTotalSales}</div>
+          </div>
+          {itemSales.map((r, i) => (
+            <div
+              key={r.name + i}
+              style={{ display: 'grid', gridTemplateColumns: '40px 2fr 1fr 1fr', gap: 16, padding: '9px 0', fontSize: 13, borderBottom: '1px solid var(--border-hair)' }}
+            >
+              <div style={{ color: 'var(--text-dim)', fontWeight: 700 }}>{i + 1}</div>
+              <div style={{ fontWeight: 700 }}>{r.name}</div>
+              <div className="num">{r.qty}</div>
+              <div className="num" style={{ fontWeight: 700 }}>
+                {pos.fmt(r.total)}
+              </div>
+            </div>
+          ))}
+          {itemSales.length === 0 ? (
+            <p className="empty">{t.noSalesYet}</p>
+          ) : (
+            <div style={{ display: 'grid', gridTemplateColumns: '40px 2fr 1fr 1fr', gap: 16, padding: '12px 0 0', fontSize: 13.5, fontWeight: 800 }}>
+              <div />
+              <div>{t.total}</div>
+              <div className="num">{itemTotalQty}</div>
+              <div className="num" style={{ color: 'var(--accent)' }}>
+                {pos.fmt(itemTotalSales)}
+              </div>
+            </div>
+          )}
+        </div>
       )}
       {tab === 'monthly' && (
         <ReportTable title={t.monthlySales} cols={[t.colMonth, t.colRevenue]} gridTemplate="1fr 1fr" rows={monthlyRows} align={['left', 'right']} />

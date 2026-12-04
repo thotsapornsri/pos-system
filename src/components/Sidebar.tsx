@@ -184,6 +184,7 @@ export function Sidebar() {
           {expandedMenu === 'reports' && (
             <div className="subnav">
               <SubNavItem icon="calendarDay" label={t.dailySales} collapsed={collapsed} onClick={gotoReport('daily')} current={view === 'reports' && pos.reportTab === 'daily'} />
+              <SubNavItem icon="tag" label={t.itemSalesReport} collapsed={collapsed} onClick={gotoReport('items')} current={view === 'reports' && pos.reportTab === 'items'} />
               {showFullReports && (
                 <>
                   <SubNavItem icon="calendarMonth" label={t.monthlySales} collapsed={collapsed} onClick={gotoReport('monthly')} current={view === 'reports' && pos.reportTab === 'monthly'} />
