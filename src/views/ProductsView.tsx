@@ -1,6 +1,7 @@
 import { exportCSV, exportPDF } from '../lib/export';
 import { nextProductCode } from '../lib/productCode';
 import { usePos } from '../store/PosContext';
+import type { Product } from '../types';
 import { Icon } from '../components/ui/Icon';
 import { ImageSlot } from '../components/ui/ImageSlot';
 import { EditDeleteActions } from '../components/ui/primitives';
@@ -14,11 +15,13 @@ export function ProductsView() {
   const rows = pos.products.filter((p) => !query || p.name.toLowerCase().includes(query));
   const cols = canManage ? '1fr 1.8fr 1fr 1fr 0.9fr 1fr 0.8fr 0.8fr 1.1fr' : '1fr 1.8fr 1fr 1fr 0.9fr 1fr 0.8fr 0.8fr';
 
+  const discountLabel = (p: Product) => (p.discountType === 'percent' ? `${p.discount}%` : pos.fmt(p.discount));
+
   const doExportExcel = () =>
     exportCSV(
       'products.csv',
       [t.productCol, t.categoryCol, t.fullPriceCol, t.discountCol, t.netPriceCol, t.stockCol, t.unitCol, t.productDescription],
-      rows.map((p) => [p.name, p.cat, pos.fmt(p.fullPrice), pos.fmt(p.discount), pos.fmt(p.price), p.stock, p.unit, p.description]),
+      rows.map((p) => [p.name, p.cat, pos.fmt(p.fullPrice), discountLabel(p), pos.fmt(p.price), p.stock, p.unit, p.description]),
     );
 
   const openAdd = () =>
@@ -31,6 +34,7 @@ export function ProductsView() {
         cat: pos.categories[0]?.name ?? '',
         fullPrice: 0,
         discount: 0,
+        discountType: 'amount',
         price: 0,
         stock: 0,
         unit: 'ชิ้น',
@@ -115,7 +119,7 @@ export function ProductsView() {
               {pos.fmt(p.fullPrice)}
             </div>
             <div className="num" style={{ color: p.discount > 0 ? 'var(--danger)' : 'var(--text-dim)' }}>
-              {p.discount > 0 ? `-${pos.fmt(p.discount)}` : '—'}
+              {p.discount > 0 ? `-${discountLabel(p)}` : '—'}
             </div>
             <div className="num" style={{ fontWeight: 700 }}>
               {pos.fmt(p.price)}

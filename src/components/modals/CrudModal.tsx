@@ -30,13 +30,21 @@ function fieldsFor(modal: CrudModalState, t: Translation, categories: Category[]
             options: categories.map((c) => ({ value: c.name, label: c.name })),
           },
           { key: 'fullPrice', label: t.fullPriceCol, type: 'number' },
+          {
+            key: 'discountType',
+            label: t.discountTypeCol,
+            options: [
+              { value: 'amount', label: t.discountAmount },
+              { value: 'percent', label: t.discountPercent },
+            ],
+          },
           { key: 'discount', label: t.discountCol, type: 'number' },
           {
             key: 'netPrice',
             label: t.netPriceCol,
             type: 'number',
             readOnly: true,
-            compute: (d) => netPrice(Number(d.fullPrice), Number(d.discount)).toFixed(2),
+            compute: (d) => netPrice(Number(d.fullPrice), Number(d.discount), String(d.discountType)).toFixed(2),
           },
           { key: 'stock', label: t.stockCol, type: 'number' },
           { key: 'unit', label: t.unitCol },

@@ -4,20 +4,28 @@ import type { Product } from '../../types';
 
 export const PRODUCTS_KEY = ['products'] as const;
 
-type ProductRow = Omit<Product, 'fullPrice'> & { full_price?: number | null };
+type ProductRow = Omit<Product, 'fullPrice' | 'discountType'> & { full_price?: number | null; discount_type?: string | null };
 
 // full_price is snake_case in the DB; every other product column is a
 // single word, so only this one needs mapping. Falls back to `price` when
 // the column is missing/zero (migration 0011 not run yet, or a legacy row)
 // so the UI never shows a full price lower than what's actually charged.
 function fromRow(r: ProductRow): Product {
-  const { full_price, ...rest } = r;
-  return { ...rest, discount: Number(r.discount ?? 0), fullPrice: Number(full_price) || Number(r.price) };
+  const { full_price, discount_type, ...rest } = r;
+  return {
+    ...rest,
+    discount: Number(r.discount ?? 0),
+    discountType: discount_type === 'percent' ? 'percent' : 'amount',
+    fullPrice: Number(full_price) || Number(r.price),
+  };
 }
 
 function toRow(p: Partial<Omit<Product, 'id'>>): Record<string, unknown> {
-  const { fullPrice, ...rest } = p;
-  return fullPrice === undefined ? rest : { ...rest, full_price: fullPrice };
+  const { fullPrice, discountType, ...rest } = p;
+  const row: Record<string, unknown> = { ...rest };
+  if (fullPrice !== undefined) row.full_price = fullPrice;
+  if (discountType !== undefined) row.discount_type = discountType;
+  return row;
 }
 
 export function useProductsQuery() {
@@ -52,8 +60,12 @@ export async function setProductStock(id: number, stock: number): Promise<void> 
   if (error) throw error;
 }
 
-/** Net (actually-charged) price — never below zero even if the discount
- * entered exceeds the full price. */
-export function netPrice(fullPrice: number, discount: number): number {
-  return Math.max(0, (Number(fullPrice) || 0) - (Number(discount) || 0));
+/** Net (actually-charged) price, rounded to satang — a percent discount is
+ * capped at 100%, and the result never goes below zero even if an amount
+ * discount exceeds the full price. */
+export function netPrice(fullPrice: number, discount: number, discountType: 'amount' | 'percent' | string = 'amount'): number {
+  const full = Number(fullPrice) || 0;
+  const d = Math.max(0, Number(discount) || 0);
+  const net = discountType === 'percent' ? full * (1 - Math.min(d, 100) / 100) : full - d;
+  return Math.max(0, Math.round(net * 100) / 100);
 }

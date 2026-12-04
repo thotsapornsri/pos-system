@@ -690,8 +690,9 @@ export function PosProvider({ children }: { children: ReactNode }) {
         // from fullPrice - discount here, never typed directly.
         const fullPrice = Number(d.fullPrice) || 0;
         const discount = Number(d.discount) || 0;
+        const discountType: Product['discountType'] = d.discountType === 'percent' ? 'percent' : 'amount';
         const fields = {
-          code: d.code, name: d.name, fullPrice, discount, price: netPrice(fullPrice, discount),
+          code: d.code, name: d.name, fullPrice, discount, discountType, price: netPrice(fullPrice, discount, discountType),
           cat: d.cat, initial: d.initial, stock: d.stock, unit: d.unit, description: d.description,
         };
         // `id` is a GENERATED ALWAYS identity column — Postgres rejects an
@@ -816,6 +817,7 @@ export function PosProvider({ children }: { children: ReactNode }) {
       price: p.price,
       fullPrice: p.fullPrice,
       discount: p.discount,
+      discountType: p.discountType,
       cat: p.cat,
       grad: p.grad,
       initial: p.initial,

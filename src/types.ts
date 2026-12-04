@@ -49,8 +49,9 @@ export interface Product {
   price: number;
   /** List price before discount. */
   fullPrice: number;
-  /** Discount amount in currency units (not a percentage). */
+  /** Discount value — baht when discountType is 'amount', % when 'percent'. */
   discount: number;
+  discountType: 'amount' | 'percent';
   /** A category name (Category.name), not a fixed enum — see Category. */
   cat: string;
   grad: string;
