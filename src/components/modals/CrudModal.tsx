@@ -172,6 +172,15 @@ export function CrudModal() {
           })}
         </div>
 
+        {!isInvite && pos.modalError && (
+          <div
+            role="alert"
+            style={{ fontSize: 11.5, color: 'var(--danger)', background: 'var(--danger-bg)', padding: '9px 12px', borderRadius: 8, marginBottom: 14 }}
+          >
+            {t.saveFailed} {pos.modalError}
+          </div>
+        )}
+
         {isInvite && pos.inviteError && (
           <div
             role="alert"

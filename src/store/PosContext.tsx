@@ -226,6 +226,8 @@ interface PosState {
 
   confirmAction: ConfirmAction | null;
   modal: CrudModalState | null;
+  /** Set when saveModal fails, so CrudModal stays open and shows why. */
+  modalError: string | null;
   bomMsg: { id: string; text: string } | null;
 }
 
@@ -295,6 +297,7 @@ function initialState(): PosState {
 
     confirmAction: null,
     modal: null,
+    modalError: null,
     bomMsg: null,
   };
 }
@@ -672,8 +675,8 @@ export function PosProvider({ children }: { children: ReactNode }) {
   const confirmNo = () => set({ confirmAction: null });
 
   /* ---------- CRUD modal ---------- */
-  const openModal = (modal: CrudModalState) => set({ modal });
-  const closeModal = () => set({ modal: null });
+  const openModal = (modal: CrudModalState) => set({ modal, modalError: null });
+  const closeModal = () => set({ modal: null, modalError: null });
   const updateModalField = (field: string, value: string | number) =>
     set((s) => (s.modal ? { modal: { ...s.modal, data: { ...s.modal.data, [field]: value } } } : {}));
 
@@ -681,7 +684,7 @@ export function PosProvider({ children }: { children: ReactNode }) {
     const modal = state.modal;
     if (!modal) return;
     const { type, mode, data } = modal;
-    set({ modal: null });
+    set({ modalError: null });
 
     const run = async () => {
       if (type === 'product') {
@@ -761,7 +764,17 @@ export function PosProvider({ children }: { children: ReactNode }) {
         await qc.invalidateQueries({ queryKey: CASH_CATEGORIES_KEY });
       }
     };
-    void run().catch((err) => console.error('saveModal failed:', err));
+    // Close only once the write actually succeeded — previously the modal
+    // closed up front and a rejected save (e.g. a missing DB column) was
+    // only logged to the console, so it looked like it saved but nothing
+    // changed. Now it stays open with the reason shown.
+    void run()
+      .then(() => set({ modal: null, modalError: null }))
+      .catch((err: unknown) => {
+        console.error('saveModal failed:', err);
+        const msg = err && typeof err === 'object' && 'message' in err ? String((err as { message: unknown }).message) : String(err);
+        set({ modalError: msg });
+      });
   };
 
   // Separate from saveModal: invites can fail in ways worth showing the
