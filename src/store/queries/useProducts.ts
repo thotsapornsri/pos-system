@@ -32,9 +32,14 @@ export function useProductsQuery() {
   return useQuery({
     queryKey: PRODUCTS_KEY,
     queryFn: async (): Promise<Product[]> => {
-      const { data, error } = await supabase.from('products').select('*').order('id');
+      const { data, error } = await supabase.from('products').select('*').order('code');
       if (error) throw error;
-      return (data as ProductRow[]).map(fromRow);
+      // Natural sort by product code (PRD-2 before PRD-10, PRD-999 before
+      // PRD-1000) — every screen listing products (Products, Selling, SO
+      // dropdowns) reads this same order.
+      return (data as ProductRow[])
+        .map(fromRow)
+        .sort((a, b) => a.code.localeCompare(b.code, undefined, { numeric: true, sensitivity: 'base' }));
     },
   });
 }
