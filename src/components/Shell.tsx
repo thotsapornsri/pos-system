@@ -18,6 +18,7 @@ import { SettingsView } from '../views/SettingsView';
 import { SellingView } from '../views/SellingView';
 import { PurchasingView } from '../views/purchasing/PurchasingView';
 import { CashbookView } from '../views/CashbookView';
+import { BackdateSalesView } from '../views/BackdateSalesView';
 
 import { ConfirmModal } from './modals/ConfirmModal';
 import { CrudModal } from './modals/CrudModal';
@@ -53,6 +54,8 @@ function CurrentView({ view }: { view: View }) {
       return <SellingView />;
     case 'cashbook':
       return <CashbookView />;
+    case 'backdate':
+      return <BackdateSalesView />;
     case 'home':
       return <HomeView />;
   }

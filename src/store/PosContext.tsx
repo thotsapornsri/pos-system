@@ -59,7 +59,8 @@ import {
   useToggleFeatureMutation,
   useUpdateAccentMutation,
 } from './queries/useStoreSettings';
-import { SALES_KEY, insertSale, useSalesQuery, type Sale } from './queries/useSales';
+import { SALES_KEY, deleteSaleRow, insertSale, useSalesQuery, type Sale } from './queries/useSales';
+import { createdAtFor, type BackdateRow } from '../lib/backdate';
 import {
   PURCHASE_REQUESTS_KEY,
   convertPrToPoRpc,
@@ -348,6 +349,10 @@ export interface PosApi extends PosState {
   addToCart: (id: number) => void;
   decQty: (id: number) => void;
   completeSale: (paymentMethod: 'cash' | 'card' | 'bank', ref: string) => void;
+  /** Saves each (already-validated) row as its own backdated sale. Resolves
+   * with how many were saved and the first error, if any stopped it. */
+  recordBackdatedSales: (rows: BackdateRow[]) => Promise<{ saved: number; error: string | null }>;
+  deleteSale: (id: string) => void;
 
   requestConfirm: (message: string, onConfirm: () => void) => void;
   confirmYes: () => void;
@@ -630,6 +635,47 @@ export function PosProvider({ children }: { children: ReactNode }) {
   // through to products.stock and inserts a sales/sale_items row (the real
   // data source Dashboard/Reports read from), refreshing both afterward.
   // The movements ledger stays in-memory (Phase 3).
+  // Backdated sales go into the same sales/sale_items tables as live
+  // checkout, timestamped on the chosen date, so every report and the
+  // dashboard count them on that day. Deliberately does NOT touch stock or
+  // the movements ledger — those sales already happened physically, and
+  // the current stock count presumably already reflects them.
+  const recordBackdatedSales = async (rows: BackdateRow[]): Promise<{ saved: number; error: string | null }> => {
+    let saved = 0;
+    let error: string | null = null;
+    for (const r of rows) {
+      const p = products.find((x) => x.id === r.productId);
+      if (!p) continue;
+      const total = Math.round(r.unitPrice * r.qty * 100) / 100;
+      const subtotal = total / (1 + storeSettings.taxRate / 100);
+      try {
+        await insertSale({
+          ref: `BK-${r.date.replace(/-/g, '')}-${Math.random().toString(36).slice(2, 7).toUpperCase()}`,
+          cashierName: state.currentUser?.name ?? '',
+          paymentMethod: r.payment,
+          subtotal,
+          tax: total - subtotal,
+          total,
+          createdAt: createdAtFor(r.date),
+          items: [{ productId: p.id, productName: p.name, qty: r.qty, unitPrice: r.unitPrice, lineTotal: total }],
+        });
+        saved += 1;
+      } catch (err) {
+        error = err && typeof err === 'object' && 'message' in err ? String((err as { message: unknown }).message) : String(err);
+        break;
+      }
+    }
+    await qc.invalidateQueries({ queryKey: SALES_KEY });
+    return { saved, error };
+  };
+
+  const deleteSale = (id: string) =>
+    requestConfirm(t.confirmDeleteMsg, () =>
+      void deleteSaleRow(id)
+        .then(() => qc.invalidateQueries({ queryKey: SALES_KEY }))
+        .catch((err) => console.error('deleteSale failed:', err)),
+    );
+
   const completeSale = (paymentMethod: 'cash' | 'card' | 'bank', ref: string) => {
     const cart = state.cart;
     const affected = Object.entries(cart).filter(([, q]) => q > 0);
@@ -1245,6 +1291,8 @@ export function PosProvider({ children }: { children: ReactNode }) {
         addToCart,
         decQty,
         completeSale,
+        recordBackdatedSales,
+        deleteSale,
         requestConfirm,
         confirmYes,
         confirmNo,

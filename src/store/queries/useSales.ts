@@ -71,6 +71,8 @@ export async function insertSale(input: {
   tax: number;
   total: number;
   items: { productId: number; productName: string; qty: number; unitPrice: number; lineTotal: number }[];
+  /** ISO timestamp for a backdated sale; omitted = now (DB default). */
+  createdAt?: string;
 }): Promise<void> {
   const { data, error } = await supabase
     .from('sales')
@@ -81,6 +83,7 @@ export async function insertSale(input: {
       subtotal: input.subtotal,
       tax: input.tax,
       total: input.total,
+      ...(input.createdAt ? { created_at: input.createdAt } : {}),
     })
     .select('id')
     .single();
@@ -96,5 +99,15 @@ export async function insertSale(input: {
       line_total: it.lineTotal,
     })),
   );
-  if (itemsErr) throw itemsErr;
+  if (itemsErr) {
+    // Don't leave a header-only sale (counted in reports with no items).
+    await supabase.from('sales').delete().eq('id', data.id);
+    throw itemsErr;
+  }
+}
+
+/** Owner-only per RLS (sales_delete); sale_items cascade. */
+export async function deleteSaleRow(id: string): Promise<void> {
+  const { error } = await supabase.from('sales').delete().eq('id', id);
+  if (error) throw error;
 }

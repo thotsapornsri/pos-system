@@ -105,6 +105,12 @@ export function Sidebar() {
         <NavItem icon="sales" label={t.nav.sales} active={view === 'sales'} collapsed={collapsed} onClick={goto('sales')} />,
       )}
 
+      {/* Backdating rewrites what the reports say happened, so it's kept to
+          Owner/Manager even though Cashiers hold the 'sales' permission too. */}
+      {pos.hasPerm('sales') && (currentUser.role === 'Owner' || currentUser.role === 'Manager') && (
+        <NavItem icon="calendarDay" label={t.nav.backdate} active={view === 'backdate'} collapsed={collapsed} onClick={goto('backdate')} />
+      )}
+
       {gate(
         'inventory',
         <NavItem icon="products" label={t.nav.products} active={view === 'products'} collapsed={collapsed} onClick={goto('products')} />,

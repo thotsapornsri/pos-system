@@ -12,7 +12,8 @@ export type View =
   | 'settings'
   | 'purchasing'
   | 'selling'
-  | 'cashbook';
+  | 'cashbook'
+  | 'backdate';
 
 export type RoleName = 'Owner' | 'Manager' | 'Cashier' | 'Viewer';
 
