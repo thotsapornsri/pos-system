@@ -133,3 +133,25 @@ export async function deleteSaleRow(id: string): Promise<void> {
   const { error } = await supabase.from('sales').delete().eq('id', id);
   if (error) throw error;
 }
+
+export interface SaleEdit {
+  customerName: string;
+  note: string;
+  paymentMethod: 'cash' | 'card' | 'bank';
+  createdAt: string;
+  items: { productId: number | null; productName: string; qty: number; unitPrice: number }[];
+}
+
+/** Owner-only, atomic: replaces the items and recomputes the totals in one
+ * transaction (see migration 0015's update_sale). */
+export async function updateSaleRpc(saleId: string, e: SaleEdit): Promise<void> {
+  const { error } = await supabase.rpc('update_sale', {
+    p_sale_id: saleId,
+    p_customer_name: e.customerName,
+    p_note: e.note,
+    p_payment_method: e.paymentMethod,
+    p_created_at: e.createdAt,
+    p_items: e.items,
+  });
+  if (error) throw error;
+}

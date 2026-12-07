@@ -59,7 +59,7 @@ import {
   useToggleFeatureMutation,
   useUpdateAccentMutation,
 } from './queries/useStoreSettings';
-import { SALES_KEY, deleteSaleRow, insertSale, useSalesQuery, type Sale } from './queries/useSales';
+import { SALES_KEY, deleteSaleRow, insertSale, updateSaleRpc, useSalesQuery, type Sale, type SaleEdit } from './queries/useSales';
 import { createdAtFor, type BackdateRow } from '../lib/backdate';
 import {
   EMPTY_STORE_PAYMENT,
@@ -367,6 +367,8 @@ export interface PosApi extends PosState {
    * with how many were saved and the first error, if any stopped it. */
   recordBackdatedSales: (rows: BackdateRow[]) => Promise<{ saved: number; error: string | null }>;
   deleteSale: (id: string) => void;
+  /** Owner-only. Resolves with an error message, or null on success. */
+  updateSale: (id: string, edit: SaleEdit) => Promise<string | null>;
   saveStorePayment: (p: StorePayment) => Promise<string | null>;
 
   requestConfirm: (message: string, onConfirm: () => void) => void;
@@ -692,6 +694,20 @@ export function PosProvider({ children }: { children: ReactNode }) {
     try {
       await upsertStorePayment(storeId, p);
       await qc.invalidateQueries({ queryKey: STORE_PAYMENT_KEY });
+      return null;
+    } catch (err) {
+      return err && typeof err === 'object' && 'message' in err ? String((err as { message: unknown }).message) : String(err);
+    }
+  };
+
+  // Neither edit nor delete adjusts stock or the movements ledger: a sale
+  // can be a backdated entry that never touched stock, and there's no
+  // record of which ones did — so correcting history stays a reporting
+  // change only.
+  const updateSale = async (id: string, edit: SaleEdit): Promise<string | null> => {
+    try {
+      await updateSaleRpc(id, edit);
+      await qc.invalidateQueries({ queryKey: SALES_KEY });
       return null;
     } catch (err) {
       return err && typeof err === 'object' && 'message' in err ? String((err as { message: unknown }).message) : String(err);
@@ -1333,6 +1349,7 @@ export function PosProvider({ children }: { children: ReactNode }) {
         completeSale,
         recordBackdatedSales,
         deleteSale,
+        updateSale,
         saveStorePayment,
         requestConfirm,
         confirmYes,

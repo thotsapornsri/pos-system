@@ -144,6 +144,8 @@ const en = {
   accountNoLabel: 'Account number', accountNameLabel: 'Account name',
   promptPayInvalid: 'Not a valid PromptPay ID — use a 10-digit mobile number or a 13-digit ID.',
   savedOk: 'Saved.', qrPreview: 'QR preview (no amount)',
+  editOrder: 'Edit order', deleteOrder: 'Delete order',
+  editSaleStockNote: 'Editing or deleting a past order changes the sales reports only — stock is not adjusted.',
   paymentMethods: { cash: 'Cash', card: 'Card', bank: 'Bank Transfer' },
   paymentConfirmed: 'Payment Confirmed',
   // Was a static "received via bank transfer" regardless of the method
@@ -328,6 +330,8 @@ const th: Translation = {
   accountNoLabel: 'เลขที่บัญชี', accountNameLabel: 'ชื่อบัญชี',
   promptPayInvalid: 'พร้อมเพย์ไม่ถูกต้อง — ใช้เบอร์มือถือ 10 หลัก หรือเลขบัตรประชาชน 13 หลัก',
   savedOk: 'บันทึกแล้ว', qrPreview: 'ตัวอย่าง QR (ไม่มียอดเงิน)',
+  editOrder: 'แก้ไขออเดอร์', deleteOrder: 'ลบออเดอร์',
+  editSaleStockNote: 'การแก้ไข/ลบออเดอร์ย้อนหลังจะเปลี่ยนเฉพาะรายงานยอดขาย ไม่ปรับสต๊อกสินค้า',
   paymentMethods: { cash: 'เงินสด', card: 'บัตร', bank: 'โอนเงินผ่านธนาคาร' },
   paymentConfirmed: 'ชำระเงินสำเร็จ',
   receivedVia: (method: string) => `ได้รับชำระผ่าน${method}`,

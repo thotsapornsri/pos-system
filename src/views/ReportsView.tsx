@@ -3,6 +3,7 @@ import { exportCSV, exportPDF } from '../lib/export';
 import { itemSalesForDay, localDateStr } from '../lib/salesStats';
 import { usePos } from '../store/PosContext';
 import type { Sale } from '../store/queries/useSales';
+import { SaleEditModal } from '../components/modals/SaleEditModal';
 import { useSalesStats } from '../hooks/useSalesStats';
 import { Icon } from '../components/ui/Icon';
 
@@ -78,6 +79,9 @@ function OrderRow({ sale }: { sale: Sale }) {
   const pos = usePos();
   const { t } = pos;
   const [open, setOpen] = useState(false);
+  const [editing, setEditing] = useState(false);
+  // Matches RLS: only the Owner may delete (sales_delete) or edit (update_sale).
+  const isOwner = pos.currentUser?.role === 'Owner';
   const d = new Date(sale.createdAt);
   const time = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
   const qty = sale.items.reduce((n, it) => n + it.qty, 0);
@@ -121,7 +125,21 @@ function OrderRow({ sale }: { sale: Sale }) {
 
       {open && (
         <div style={{ padding: '4px 12px 12px 72px' }}>
-          <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-dim)', textTransform: 'uppercase', marginBottom: 6 }}>{t.orderItems}</div>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+            <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-dim)', textTransform: 'uppercase' }}>{t.orderItems}</div>
+            {isOwner && (
+              <div style={{ display: 'flex', gap: 6 }}>
+                <button type="button" className="btn btn--ghost btn--sm" onClick={() => setEditing(true)}>
+                  <Icon name="edit" size={12} />
+                  {t.editOrder}
+                </button>
+                <button type="button" className="btn btn--danger-outline btn--sm" onClick={() => pos.deleteSale(sale.id)}>
+                  <Icon name="trash" size={12} />
+                  {t.deleteOrder}
+                </button>
+              </div>
+            )}
+          </div>
           {sale.items.map((it, i) => (
             <div
               key={i}
@@ -135,6 +153,7 @@ function OrderRow({ sale }: { sale: Sale }) {
           ))}
         </div>
       )}
+      {editing && <SaleEditModal sale={sale} onClose={() => setEditing(false)} />}
     </div>
   );
 }
