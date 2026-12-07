@@ -62,6 +62,13 @@ import {
 import { SALES_KEY, deleteSaleRow, insertSale, useSalesQuery, type Sale } from './queries/useSales';
 import { createdAtFor, type BackdateRow } from '../lib/backdate';
 import {
+  EMPTY_STORE_PAYMENT,
+  STORE_PAYMENT_KEY,
+  upsertStorePayment,
+  useStorePaymentQuery,
+  type StorePayment,
+} from './queries/useStorePayment';
+import {
   PURCHASE_REQUESTS_KEY,
   convertPrToPoRpc,
   deletePrItemRow,
@@ -340,6 +347,8 @@ export interface PosApi extends PosState {
   movements: Movement[];
   cashEntries: CashEntry[];
   cashCategories: CashCategory[];
+  /** PromptPay ID + bank account shown on the bank-transfer payment step. */
+  storePayment: StorePayment;
   rolePermissions: RolePermissions;
   storeSettings: StoreSettings;
   storeId: string | undefined;
@@ -358,6 +367,7 @@ export interface PosApi extends PosState {
    * with how many were saved and the first error, if any stopped it. */
   recordBackdatedSales: (rows: BackdateRow[]) => Promise<{ saved: number; error: string | null }>;
   deleteSale: (id: string) => void;
+  saveStorePayment: (p: StorePayment) => Promise<string | null>;
 
   requestConfirm: (message: string, onConfirm: () => void) => void;
   confirmYes: () => void;
@@ -454,6 +464,7 @@ export function PosProvider({ children }: { children: ReactNode }) {
   const movementsQuery = useMovementsQuery();
   const cashEntriesQuery = useCashEntriesQuery();
   const cashCategoriesQuery = useCashCategoriesQuery();
+  const storePaymentQuery = useStorePaymentQuery(state.currentUser !== null);
 
   const updateRecipeMutation = useUpdateRecipeMutation();
   const updateIngredientMutation = useUpdateIngredientMutation();
@@ -476,6 +487,7 @@ export function PosProvider({ children }: { children: ReactNode }) {
   const movements = movementsQuery.data ?? [];
   const cashEntries = cashEntriesQuery.data ?? [];
   const cashCategories = cashCategoriesQuery.data ?? [];
+  const storePayment = storePaymentQuery.data ?? EMPTY_STORE_PAYMENT;
   const rolePermissions =
     rolePermissionsQuery.data ?? ({ Owner: [], Manager: [], Cashier: [], Viewer: [] } as RolePermissions);
   const storeSettings = storeSettingsQuery.data?.storeSettings ?? { name: '', businessType: '', currency: 'THB' as const, taxRate: 0 };
@@ -672,6 +684,18 @@ export function PosProvider({ children }: { children: ReactNode }) {
     }
     await qc.invalidateQueries({ queryKey: SALES_KEY });
     return { saved, error };
+  };
+
+  /** Resolves with an error message, or null on success. */
+  const saveStorePayment = async (p: StorePayment): Promise<string | null> => {
+    if (!storeId) return 'Store not loaded yet';
+    try {
+      await upsertStorePayment(storeId, p);
+      await qc.invalidateQueries({ queryKey: STORE_PAYMENT_KEY });
+      return null;
+    } catch (err) {
+      return err && typeof err === 'object' && 'message' in err ? String((err as { message: unknown }).message) : String(err);
+    }
   };
 
   const deleteSale = (id: string) =>
@@ -1295,6 +1319,7 @@ export function PosProvider({ children }: { children: ReactNode }) {
         movements,
         cashEntries,
         cashCategories,
+        storePayment,
         rolePermissions,
         storeSettings,
         storeId,
@@ -1308,6 +1333,7 @@ export function PosProvider({ children }: { children: ReactNode }) {
         completeSale,
         recordBackdatedSales,
         deleteSale,
+        saveStorePayment,
         requestConfirm,
         confirmYes,
         confirmNo,

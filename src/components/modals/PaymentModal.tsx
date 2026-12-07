@@ -1,7 +1,8 @@
-import { useMemo } from 'react';
 import { useCartTotals } from '../../hooks/useCartTotals';
 import { usePos } from '../../store/PosContext';
 import { Receipt } from '../Receipt';
+import { PromptPayQr } from '../PromptPayQr';
+import { parsePromptPayId } from '../../lib/promptpay';
 
 /** Short, non-sequential reference shown on the receipt — not a real doc
  * number (that needs server-side numbering, Phase 3), just enough for a
@@ -15,14 +16,7 @@ export function PaymentModal() {
   const { t } = pos;
   const { total } = useCartTotals();
 
-  const bankTxns = useMemo(
-    () => [
-      { id: 't1', who: 'Somchai Prasert', time: 'Just now', amount: total },
-      { id: 't2', who: 'Kanya Wattana', time: '2 min ago', amount: total + 4.2 },
-      { id: 't3', who: 'Niran Boonmee', time: '5 min ago', amount: total - 1.8 },
-    ],
-    [total],
-  );
+  const sp = pos.storePayment;
 
   if (!pos.paymentOpen) return null;
 
@@ -82,51 +76,71 @@ export function PaymentModal() {
         {pos.paymentStep === 'matching' && (
           <>
             <h2 id="pay-title" className="display" style={{ fontSize: 17, margin: 0, marginBottom: 4 }}>
-              {t.confirmBank}
+              {t.paymentMethods.bank}
             </h2>
-            <p style={{ fontSize: 13, color: '#8a8a9a', margin: 0, marginBottom: 18 }}>
-              {t.matchStatement} ({pos.fmt(total)})
-            </p>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 18 }}>
-              {bankTxns.map((tx) => {
-                const matches = Math.abs(tx.amount - total) < 0.01;
-                return (
-                  <button
-                    key={tx.id}
-                    type="button"
-                    className={`txn${pos.matchedTxnId === tx.id ? ' txn--matched' : ''}`}
-                    onClick={() => {
-                      if (!matches) return;
-                      const ref = newSaleRef();
-                      pos.completeSale('bank', ref);
-                      pos.set({
-                        matchedTxnId: tx.id,
-                        paymentStep: 'success',
-                        paymentMethodKey: 'bank',
-                        saleCompletedAt: new Date().toISOString(),
-                        saleRef: ref,
-                      });
-                    }}
-                  >
-                    <span>
-                      <span style={{ display: 'block', fontWeight: 700, fontSize: 13 }}>{tx.who}</span>
-                      <span style={{ display: 'block', fontSize: 11, color: 'var(--text-dim)' }}>{tx.time}</span>
-                    </span>
-                    <span style={{ fontWeight: 800, fontSize: 14, color: matches ? 'var(--success)' : 'var(--text)' }}>
-                      {pos.fmt(tx.amount)}
-                    </span>
-                  </button>
-                );
-              })}
+            <p style={{ fontSize: 12.5, color: '#8a8a9a', margin: 0, marginBottom: 14 }}>{t.scanToPay}</p>
+
+            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10, marginBottom: 16 }}>
+              {parsePromptPayId(sp.promptPayId) ? (
+                <div style={{ padding: 10, background: '#fff', border: '1px solid var(--border)', borderRadius: 12 }}>
+                  <div style={{ fontSize: 11, fontWeight: 800, letterSpacing: '.08em', color: '#1a3a6b', textAlign: 'center', marginBottom: 6 }}>
+                    PromptPay
+                  </div>
+                  <PromptPayQr promptPayId={sp.promptPayId} amount={total} size={220} />
+                </div>
+              ) : (
+                <div style={{ fontSize: 12, color: 'var(--warn)', background: 'var(--warn-bg)', padding: '10px 12px', borderRadius: 8 }}>
+                  {t.promptPayNotSet}
+                </div>
+              )}
+
+              <div style={{ textAlign: 'center' }}>
+                <div style={{ fontSize: 11.5, color: 'var(--text-dim)' }}>{t.amountToPay}</div>
+                <div className="display" style={{ fontSize: 24, color: 'var(--accent)' }}>
+                  {pos.fmt(total)}
+                </div>
+              </div>
+
+              {(sp.accountName || sp.accountNo || sp.bankName) && (
+                <div style={{ fontSize: 12.5, textAlign: 'center', lineHeight: 1.6 }}>
+                  {sp.accountName && <div style={{ fontWeight: 700 }}>{sp.accountName}</div>}
+                  <div style={{ color: 'var(--text-muted)' }}>
+                    {[sp.bankName, sp.accountNo].filter(Boolean).join(' · ')}
+                  </div>
+                </div>
+              )}
             </div>
-            <button
-              type="button"
-              className="btn"
-              style={{ width: '100%', fontSize: 12.5, color: 'var(--text-dim)' }}
-              onClick={() => pos.set({ paymentOpen: false })}
-            >
-              {t.cancel}
-            </button>
+
+            <p style={{ fontSize: 11.5, color: 'var(--text-dim)', textAlign: 'center', margin: '0 0 12px' }}>{t.checkSlipHint}</p>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+              <button
+                type="button"
+                className="btn btn--primary btn--block"
+                style={{ padding: 12, fontSize: 13.5 }}
+                onClick={() => {
+                  const ref = newSaleRef();
+                  pos.completeSale('bank', ref);
+                  pos.set({
+                    matchedTxnId: null,
+                    paymentStep: 'success',
+                    paymentMethodKey: 'bank',
+                    saleCompletedAt: new Date().toISOString(),
+                    saleRef: ref,
+                  });
+                }}
+              >
+                {t.confirmReceived}
+              </button>
+              <button
+                type="button"
+                className="btn"
+                style={{ width: '100%', fontSize: 12.5, color: 'var(--text-dim)' }}
+                onClick={() => pos.set({ paymentStep: 'method' })}
+              >
+                {t.backToMethods}
+              </button>
+            </div>
           </>
         )}
 

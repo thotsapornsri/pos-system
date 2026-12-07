@@ -2,6 +2,7 @@ import { ACCENT_SWATCHES } from '../data/seed';
 import { usePos } from '../store/PosContext';
 import { ImageSlot } from '../components/ui/ImageSlot';
 import { Toggle } from '../components/ui/primitives';
+import { PaymentSettingsCard } from './PaymentSettingsCard';
 import type { FeatureKey, StoreSettings } from '../types';
 
 const FEATURE_KEYS: FeatureKey[] = ['inventory', 'dashboard', 'payments', 'loyalty', 'multiBranch'];
@@ -154,6 +155,8 @@ export function SettingsView() {
           ))}
         </div>
       </section>
+
+      <PaymentSettingsCard />
     </div>
   );
 }
