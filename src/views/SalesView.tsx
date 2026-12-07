@@ -185,6 +185,25 @@ export function SalesView() {
               ))}
             </div>
 
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8, margin: '10px 0 4px' }}>
+              <input
+                className="input input--sm"
+                placeholder={t.customerNamePh}
+                aria-label={t.customerNamePh}
+                value={pos.saleCustomer}
+                maxLength={100}
+                onChange={(e) => pos.set({ saleCustomer: e.target.value })}
+              />
+              <input
+                className="input input--sm"
+                placeholder={t.saleNotePh}
+                aria-label={t.saleNotePh}
+                value={pos.saleNote}
+                maxLength={200}
+                onChange={(e) => pos.set({ saleNote: e.target.value })}
+              />
+            </div>
+
             <div className="totals">
               <div className="totals__row">
                 <span>{t.subtotal}</span>

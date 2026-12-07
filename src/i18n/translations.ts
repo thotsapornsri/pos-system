@@ -143,6 +143,8 @@ const en = {
   printReceipt: 'Print Receipt', newOrder: 'New Order', save: 'Save',
   justNow: 'Just now',
   copyProduct: 'Copy', copySuffix: 'Copy',
+  customerNamePh: 'Customer name (optional)', saleNotePh: 'Note (optional)', saleNote: 'Note',
+  colOrder: 'Order', colOrders7: 'Orders', orderItems: 'Items in this order', prevWeek: 'Previous 7 days', nextWeek: 'Next 7 days',
   backdateIntro:
     'Record past sales by hand, or upload an Excel/CSV file. They show up in the sales reports and dashboard on the date you pick. Stock is not changed.',
   addRow: 'Add Row', uploadSheet: 'Upload Excel / CSV', downloadTemplate: 'Download Template',
@@ -313,6 +315,8 @@ const th: Translation = {
   receivedVia: (method: string) => `ได้รับชำระผ่าน${method}`,
   printReceipt: 'พิมพ์ใบเสร็จ', newOrder: 'ออเดอร์ใหม่', save: 'บันทึก',
   copyProduct: 'คัดลอก', copySuffix: 'สำเนา',
+  customerNamePh: 'ชื่อลูกค้า (ไม่บังคับ)', saleNotePh: 'หมายเหตุ (ไม่บังคับ)', saleNote: 'หมายเหตุ',
+  colOrder: 'ออเดอร์', colOrders7: 'จำนวนออเดอร์', orderItems: 'รายการในออเดอร์นี้', prevWeek: '7 วันก่อนหน้า', nextWeek: '7 วันถัดไป',
   backdateIntro: 'คีย์การขายย้อนหลังเอง หรืออัปโหลดไฟล์ Excel/CSV รายการจะแสดงในรายงานยอดขายและแดชบอร์ดตามวันที่ที่เลือก (ไม่ตัดสต๊อก)',
   addRow: 'เพิ่มแถว', uploadSheet: 'อัปโหลด Excel / CSV', downloadTemplate: 'ดาวน์โหลดไฟล์ตัวอย่าง',
   colSaleDate: 'วันที่ขาย', colProduct: 'เมนู', colUnitPrice: 'ราคาต่อหน่วย', colPayment: 'ช่องทางชำระ',

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { exportCSV, exportPDF } from '../lib/export';
 import { itemSalesForDay, localDateStr } from '../lib/salesStats';
 import { usePos } from '../store/PosContext';
+import type { Sale } from '../store/queries/useSales';
 import { useSalesStats } from '../hooks/useSalesStats';
 import { Icon } from '../components/ui/Icon';
 
@@ -72,6 +73,119 @@ function ReportTable({
   );
 }
 
+/** One order (sale) inside an expanded day — click to see its items. */
+function OrderRow({ sale }: { sale: Sale }) {
+  const pos = usePos();
+  const { t } = pos;
+  const [open, setOpen] = useState(false);
+  const d = new Date(sale.createdAt);
+  const time = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  const qty = sale.items.reduce((n, it) => n + it.qty, 0);
+
+  return (
+    <div style={{ borderTop: '1px solid var(--border-hair)' }}>
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        aria-expanded={open}
+        style={{
+          display: 'grid',
+          gridTemplateColumns: '16px 56px 1.2fr 1.4fr 0.9fr 0.6fr 1fr',
+          gap: 12,
+          alignItems: 'center',
+          width: '100%',
+          padding: '9px 12px 9px 36px',
+          border: 0,
+          background: open ? 'var(--bg-subtle)' : 'none',
+          textAlign: 'left',
+          cursor: 'pointer',
+          fontSize: 12.5,
+          color: 'var(--text)',
+        }}
+      >
+        <Icon name="chevronRight" size={11} strokeWidth={2} style={{ transform: open ? 'rotate(90deg)' : 'none' }} />
+        <span style={{ color: 'var(--text-muted)' }}>{time}</span>
+        <span style={{ fontWeight: 700 }}>{sale.ref}</span>
+        <span style={{ minWidth: 0 }}>
+          <span className="truncate" style={{ display: 'block' }}>{sale.customerName || '—'}</span>
+          {sale.note && (
+            <span className="truncate" style={{ display: 'block', fontSize: 11, color: 'var(--text-dim)' }}>
+              {t.saleNote}: {sale.note}
+            </span>
+          )}
+        </span>
+        <span style={{ color: 'var(--text-muted)' }}>{t.paymentMethods[sale.paymentMethod]}</span>
+        <span className="num" style={{ color: 'var(--text-muted)' }}>{qty}</span>
+        <span className="num" style={{ fontWeight: 700 }}>{pos.fmt(sale.total)}</span>
+      </button>
+
+      {open && (
+        <div style={{ padding: '4px 12px 12px 72px' }}>
+          <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-dim)', textTransform: 'uppercase', marginBottom: 6 }}>{t.orderItems}</div>
+          {sale.items.map((it, i) => (
+            <div
+              key={i}
+              style={{ display: 'grid', gridTemplateColumns: '2fr 0.6fr 1fr 1fr', gap: 12, padding: '5px 0', fontSize: 12.5, borderBottom: '1px dashed var(--border-hair)' }}
+            >
+              <span>{it.productName}</span>
+              <span className="num">× {it.qty}</span>
+              <span className="num" style={{ color: 'var(--text-muted)' }}>{pos.fmt(it.unitPrice)}</span>
+              <span className="num" style={{ fontWeight: 700 }}>{pos.fmt(it.lineTotal)}</span>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** One day in the daily report — click to list that day's orders. */
+function DayRow({ date, sales }: { date: string; sales: Sale[] }) {
+  const pos = usePos();
+  const [open, setOpen] = useState(false);
+  const revenue = sales.reduce((n, s) => n + s.total, 0);
+  const [y, m, dd] = date.split('-').map(Number);
+  const weekday = new Date(y, m - 1, dd).toLocaleDateString(pos.lang === 'th' ? 'th-TH' : 'en-GB', { weekday: 'short' });
+
+  return (
+    <div style={{ borderBottom: '1px solid var(--border-hair)' }}>
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        aria-expanded={open}
+        disabled={sales.length === 0}
+        style={{
+          display: 'grid',
+          gridTemplateColumns: '16px 1fr 1fr 1fr',
+          gap: 16,
+          alignItems: 'center',
+          width: '100%',
+          padding: '11px 12px',
+          border: 0,
+          background: 'none',
+          textAlign: 'left',
+          cursor: sales.length ? 'pointer' : 'default',
+          fontSize: 13,
+          color: 'var(--text)',
+        }}
+      >
+        <Icon
+          name="chevronRight"
+          size={12}
+          strokeWidth={2}
+          style={{ transform: open ? 'rotate(90deg)' : 'none', opacity: sales.length ? 1 : 0.25 }}
+        />
+        <span style={{ fontWeight: 700 }}>
+          {date} <span style={{ fontWeight: 400, color: 'var(--text-dim)' }}>({weekday})</span>
+        </span>
+        <span className="num" style={{ color: 'var(--text-muted)' }}>{sales.length}</span>
+        <span className="num" style={{ fontWeight: 700 }}>{pos.fmt(revenue)}</span>
+      </button>
+      {open && sales.map((s) => <OrderRow key={s.id} sale={s} />)}
+    </div>
+  );
+}
+
 export function ReportsView() {
   const pos = usePos();
   const { t } = pos;
@@ -80,7 +194,24 @@ export function ReportsView() {
   const tab = (pos.reportTab === 'monthly' || pos.reportTab === 'yearly') && !showFull ? 'daily' : pos.reportTab;
 
   const stats = useSalesStats();
-  const dailyRows = stats.dailyRows.map(([d, rev, ord]) => [d, ord, pos.fmt(rev)]);
+  // Daily report: 7 days ending on dailyEnd (newest first), each with
+  // that day's orders, newest first — drives both the drill-down and CSV.
+  const [dailyEnd, setDailyEnd] = useState(() => localDateStr(new Date()));
+  const todayStr = localDateStr(new Date());
+  const dailyDays = Array.from({ length: 7 }, (_, i) => {
+    const [y, m, d] = dailyEnd.split('-').map(Number);
+    const date = localDateStr(new Date(y, m - 1, d - i));
+    const sales = pos.sales
+      .filter((s) => localDateStr(new Date(s.createdAt)) === date)
+      .sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
+    return { date, sales };
+  });
+  const shiftDailyEnd = (days: number) => {
+    const [y, m, d] = dailyEnd.split('-').map(Number);
+    const next = localDateStr(new Date(y, m - 1, d + days));
+    setDailyEnd(next > todayStr ? todayStr : next);
+  };
+  const dailyRows = dailyDays.map(({ date, sales }) => [date, sales.length, pos.fmt(sales.reduce((n, s) => n + s.total, 0))]);
   const monthlyRows = stats.monthlyRows.map(([m, rev]) => [m, pos.fmt(rev)]);
   const yearlyRows = stats.yearlyRows.map(([y, rev]) => [y, pos.fmt(rev)]);
   const stockRows = pos.products.map((p) => [p.name, `${p.stock} ${p.unit}`, pos.fmt(p.price * p.stock)]);
@@ -140,7 +271,45 @@ export function ReportsView() {
       </div>
 
       {tab === 'daily' && (
-        <ReportTable title={t.dailySales} cols={[t.colDate, t.colOrders, t.colRevenue]} gridTemplate="1fr 1fr 1fr" rows={dailyRows} align={['left', 'right', 'right']} />
+        <div className="card card--pad">
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, marginBottom: 12, flexWrap: 'wrap' }}>
+            <h3 className="card-title" style={{ margin: 0 }}>
+              {t.dailySales}
+            </h3>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12.5, color: 'var(--text-muted)' }}>
+              <button type="button" className="icon-btn" aria-label={t.prevWeek} onClick={() => shiftDailyEnd(-7)}>
+                <Icon name="chevronLeft" size={14} />
+              </button>
+              <span>
+                {dailyDays[6].date} – {dailyDays[0].date}
+              </span>
+              <button type="button" className="icon-btn" aria-label={t.nextWeek} disabled={dailyEnd >= todayStr} onClick={() => shiftDailyEnd(7)}>
+                <Icon name="chevronRight" size={14} />
+              </button>
+            </div>
+          </div>
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: '16px 1fr 1fr 1fr',
+              gap: 16,
+              padding: '8px 12px',
+              fontSize: 11,
+              fontWeight: 700,
+              color: 'var(--text-dim)',
+              textTransform: 'uppercase',
+              borderBottom: '1px solid var(--border-soft)',
+            }}
+          >
+            <span />
+            <span>{t.colDate}</span>
+            <span className="num">{t.colOrders}</span>
+            <span className="num">{t.colRevenue}</span>
+          </div>
+          {dailyDays.map(({ date, sales }) => (
+            <DayRow key={date} date={date} sales={sales} />
+          ))}
+        </div>
       )}
       {tab === 'items' && (
         <div className="card card--pad">

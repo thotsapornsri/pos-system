@@ -219,6 +219,9 @@ interface PosState {
   paymentMethodKey: 'cash' | 'card' | 'bank' | null;
   saleCompletedAt: string | null;
   saleRef: string | null;
+  /** Optional per-order customer name / note typed in the cart; cleared on New Order. */
+  saleCustomer: string;
+  saleNote: string;
 
   dashboardPeriod: PeriodKey;
   selectedRole: RoleName;
@@ -290,6 +293,8 @@ function initialState(): PosState {
     paymentMethodKey: null,
     saleCompletedAt: null,
     saleRef: null,
+    saleCustomer: '',
+    saleNote: '',
 
     dashboardPeriod: 'day',
     selectedRole: 'Owner',
@@ -704,7 +709,17 @@ export function PosProvider({ children }: { children: ReactNode }) {
     const total = lineItems.reduce((sum, it) => sum + it.lineTotal, 0);
     const subtotal = total / (1 + storeSettings.taxRate / 100);
     const tax = total - subtotal;
-    insertSale({ ref, cashierName: state.currentUser?.name ?? '', paymentMethod, subtotal, tax, total, items: lineItems })
+    insertSale({
+      ref,
+      cashierName: state.currentUser?.name ?? '',
+      paymentMethod,
+      subtotal,
+      tax,
+      total,
+      customerName: state.saleCustomer.trim(),
+      note: state.saleNote.trim(),
+      items: lineItems,
+    })
       .then(() => qc.invalidateQueries({ queryKey: SALES_KEY }))
       .catch((err) => console.error('completeSale failed to persist sale record:', err));
   };

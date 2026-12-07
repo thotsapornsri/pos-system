@@ -169,6 +169,8 @@ export function PaymentModal() {
                     paymentMethodKey: null,
                     saleCompletedAt: null,
                     saleRef: null,
+                    saleCustomer: '',
+                    saleNote: '',
                   })
                 }
               >

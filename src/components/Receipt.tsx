@@ -33,6 +33,16 @@ export function Receipt() {
       <div className="receipt__muted">
         {t.receiptCashier}: {currentUser?.name ?? ''}
       </div>
+      {pos.saleCustomer.trim() && (
+        <div className="receipt__muted">
+          {t.customer}: {pos.saleCustomer.trim()}
+        </div>
+      )}
+      {pos.saleNote.trim() && (
+        <div className="receipt__muted">
+          {t.saleNote}: {pos.saleNote.trim()}
+        </div>
+      )}
       <div className="receipt__divider" />
 
       {cartLines.map((line) => (

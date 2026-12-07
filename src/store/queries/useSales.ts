@@ -20,6 +20,8 @@ export interface Sale {
   tax: number;
   total: number;
   createdAt: string;
+  customerName: string;
+  note: string;
   items: SaleItem[];
 }
 
@@ -32,12 +34,19 @@ interface SaleRow {
   tax: number;
   total: number;
   createdAt: string;
+  customerName?: string | null;
+  note?: string | null;
   sale_items: SaleItem[];
 }
 
-const SELECT =
-  'id, ref, cashierName:cashier_name, paymentMethod:payment_method, subtotal, tax, total, createdAt:created_at, ' +
-  'sale_items(productId:product_id, productName:product_name, qty, unitPrice:unit_price, lineTotal:line_total)';
+const ITEMS = 'sale_items(productId:product_id, productName:product_name, qty, unitPrice:unit_price, lineTotal:line_total)';
+const BASE = 'id, ref, cashierName:cashier_name, paymentMethod:payment_method, subtotal, tax, total, createdAt:created_at';
+const SELECT = `${BASE}, customerName:customer_name, note, ${ITEMS}`;
+// Used if migration 0013 hasn't been run yet, so a missing column degrades
+// to "no customer/note shown" instead of breaking every sales report.
+const SELECT_LEGACY = `${BASE}, ${ITEMS}`;
+
+const isMissingColumn = (e: { code?: string } | null) => e?.code === '42703';
 
 // Newest first, no extra range filter yet — PostgREST's own default row cap
 // (1000) is far beyond what a single café POS needs for the foreseeable
@@ -46,7 +55,10 @@ export function useSalesQuery() {
   return useQuery({
     queryKey: SALES_KEY,
     queryFn: async (): Promise<Sale[]> => {
-      const { data, error } = await supabase.from('sales').select(SELECT).order('created_at', { ascending: false });
+      const first = await supabase.from('sales').select(SELECT).order('created_at', { ascending: false });
+      const { data, error } = isMissingColumn(first.error)
+        ? await supabase.from('sales').select(SELECT_LEGACY).order('created_at', { ascending: false })
+        : first;
       if (error) throw error;
       return (data as unknown as SaleRow[]).map((r) => ({
         id: r.id,
@@ -57,6 +69,8 @@ export function useSalesQuery() {
         tax: r.tax,
         total: r.total,
         createdAt: r.createdAt,
+        customerName: r.customerName ?? '',
+        note: r.note ?? '',
         items: r.sale_items,
       }));
     },
@@ -73,21 +87,29 @@ export async function insertSale(input: {
   items: { productId: number; productName: string; qty: number; unitPrice: number; lineTotal: number }[];
   /** ISO timestamp for a backdated sale; omitted = now (DB default). */
   createdAt?: string;
+  customerName?: string;
+  note?: string;
 }): Promise<void> {
-  const { data, error } = await supabase
-    .from('sales')
-    .insert({
-      ref: input.ref,
-      cashier_name: input.cashierName,
-      payment_method: input.paymentMethod,
-      subtotal: input.subtotal,
-      tax: input.tax,
-      total: input.total,
-      ...(input.createdAt ? { created_at: input.createdAt } : {}),
-    })
-    .select('id')
-    .single();
-  if (error) throw error;
+  const base = {
+    ref: input.ref,
+    cashier_name: input.cashierName,
+    payment_method: input.paymentMethod,
+    subtotal: input.subtotal,
+    tax: input.tax,
+    total: input.total,
+    ...(input.createdAt ? { created_at: input.createdAt } : {}),
+  };
+  const extra = {
+    ...(input.customerName ? { customer_name: input.customerName } : {}),
+    ...(input.note ? { note: input.note } : {}),
+  };
+  let { data, error } = await supabase.from('sales').insert({ ...base, ...extra }).select('id').single();
+  // Migration 0013 not run yet: still record the sale itself rather than
+  // lose it just because the customer/note columns don't exist.
+  if (isMissingColumn(error) && Object.keys(extra).length > 0) {
+    ({ data, error } = await supabase.from('sales').insert(base).select('id').single());
+  }
+  if (error || !data) throw error ?? new Error('Sale insert returned no row');
 
   const { error: itemsErr } = await supabase.from('sale_items').insert(
     input.items.map((it) => ({
