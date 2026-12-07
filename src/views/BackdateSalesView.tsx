@@ -3,34 +3,198 @@ import { usePos } from '../store/PosContext';
 import { Icon } from '../components/ui/Icon';
 import { exportCSV } from '../lib/export';
 import { localDateStr } from '../lib/salesStats';
-import { newRowKey, readSpreadsheet, rowError, rowsFromSheet, type BackdateRow, type PaymentKey } from '../lib/backdate';
+import {
+  firstError,
+  lineError,
+  newRowKey,
+  orderError,
+  ordersFromSheet,
+  readSpreadsheet,
+  type BackdateLine,
+  type BackdateOrder,
+  type PaymentKey,
+} from '../lib/backdate';
 
-const COLS = '150px minmax(180px, 2fr) 90px 120px 130px 120px 40px';
+const LINE_COLS = 'minmax(200px, 2fr) 90px 120px 120px 36px';
 const PAYMENTS: PaymentKey[] = ['cash', 'card', 'bank'];
+
+const lineTotal = (l: BackdateLine) => (l.qty > 0 && l.unitPrice >= 0 ? l.qty * l.unitPrice : 0);
+
+function OrderCard({
+  index,
+  order,
+  onChange,
+  onRemove,
+  todayStr,
+}: {
+  index: number;
+  order: BackdateOrder;
+  onChange: (o: BackdateOrder) => void;
+  onRemove: () => void;
+  todayStr: string;
+}) {
+  const pos = usePos();
+  const { t } = pos;
+  const oErr = orderError(order, todayStr);
+  const total = order.lines.reduce((n, l) => n + lineTotal(l), 0);
+  const set = (p: Partial<BackdateOrder>) => onChange({ ...order, ...p });
+  const setLine = (key: string, p: Partial<BackdateLine>) => set({ lines: order.lines.map((l) => (l.key === key ? { ...l, ...p } : l)) });
+  const addLine = () =>
+    set({ lines: [...order.lines, { key: newRowKey(), productId: null, productText: '', qty: 1, unitPrice: 0 }] });
+
+  return (
+    <div
+      className="card"
+      style={{ padding: 16, marginBottom: 12, border: firstError(order, todayStr) ? '1.5px solid var(--danger)' : undefined }}
+    >
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+        <div style={{ fontWeight: 800, fontSize: 13.5 }}>{t.orderN(index + 1)}</div>
+        <button type="button" className="icon-btn icon-btn--danger" aria-label={t.removeOrder} title={t.removeOrder} onClick={onRemove}>
+          <Icon name="trash" size={13} />
+        </button>
+      </div>
+
+      <div style={{ display: 'grid', gridTemplateColumns: '150px 140px 1fr 1fr', gap: 10, marginBottom: 6 }}>
+        <label>
+          <span className="field-label field-label--xs" style={{ display: 'block' }}>
+            {t.colSaleDate}
+          </span>
+          <input className="input input--xs" type="date" max={todayStr} value={order.date} onChange={(e) => set({ date: e.target.value })} />
+        </label>
+        <label>
+          <span className="field-label field-label--xs" style={{ display: 'block' }}>
+            {t.colPayment}
+          </span>
+          <select className="input input--xs" value={order.payment} onChange={(e) => set({ payment: e.target.value as PaymentKey })}>
+            {PAYMENTS.map((k) => (
+              <option key={k} value={k}>
+                {t.paymentMethods[k]}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          <span className="field-label field-label--xs" style={{ display: 'block' }}>
+            {t.customer}
+          </span>
+          <input className="input input--xs" maxLength={100} value={order.customerName} onChange={(e) => set({ customerName: e.target.value })} />
+        </label>
+        <label>
+          <span className="field-label field-label--xs" style={{ display: 'block' }}>
+            {t.saleNote}
+          </span>
+          <input className="input input--xs" maxLength={200} value={order.note} onChange={(e) => set({ note: e.target.value })} />
+        </label>
+      </div>
+      {oErr && <div style={{ fontSize: 11, color: 'var(--danger)', marginBottom: 6 }}>{t.rowErrors[oErr]}</div>}
+
+      <div style={{ display: 'grid', gridTemplateColumns: LINE_COLS, gap: 8, fontSize: 10.5, fontWeight: 700, color: 'var(--text-dim)', textTransform: 'uppercase', padding: '8px 0 4px' }}>
+        <span>{t.colProduct}</span>
+        <span className="num">{t.colQtySold}</span>
+        <span className="num">{t.colUnitPrice}</span>
+        <span className="num">{t.lineTotal}</span>
+        <span />
+      </div>
+      {order.lines.map((l) => {
+        const err = lineError(l);
+        return (
+          <div key={l.key} style={{ marginBottom: 6 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: LINE_COLS, gap: 8, alignItems: 'center' }}>
+              <div>
+                <select
+                  className="input input--xs"
+                  aria-label={t.colProduct}
+                  value={l.productId ?? ''}
+                  style={err === 'unknownProduct' ? { borderColor: 'var(--danger)' } : undefined}
+                  onChange={(e) => {
+                    const p = pos.products.find((x) => x.id === Number(e.target.value));
+                    setLine(l.key, { productId: p?.id ?? null, unitPrice: p?.price ?? 0 });
+                  }}
+                >
+                  <option value="">{t.chooseProduct}</option>
+                  {pos.products.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.code} — {p.name}
+                    </option>
+                  ))}
+                </select>
+                {l.productId == null && l.productText && (
+                  <div style={{ fontSize: 10.5, color: 'var(--text-dim)', marginTop: 2 }}>“{l.productText}”</div>
+                )}
+              </div>
+              <input
+                className="input input--xs input--right"
+                type="number"
+                min="0"
+                step="any"
+                aria-label={t.colQtySold}
+                value={Number.isNaN(l.qty) ? '' : l.qty}
+                onChange={(e) => setLine(l.key, { qty: e.target.value === '' ? NaN : Number(e.target.value) })}
+              />
+              <input
+                className="input input--xs input--right"
+                type="number"
+                min="0"
+                step="any"
+                aria-label={t.colUnitPrice}
+                value={Number.isNaN(l.unitPrice) ? '' : l.unitPrice}
+                onChange={(e) => setLine(l.key, { unitPrice: e.target.value === '' ? NaN : Number(e.target.value) })}
+              />
+              <span className="num" style={{ fontWeight: 700, fontSize: 12.5 }}>
+                {lineTotal(l) > 0 || l.unitPrice === 0 ? pos.fmt(lineTotal(l)) : '—'}
+              </span>
+              <button
+                type="button"
+                className="icon-btn icon-btn--plain"
+                aria-label={t.actionsCol}
+                onClick={() => set({ lines: order.lines.filter((x) => x.key !== l.key) })}
+              >
+                <Icon name="trash" size={13} />
+              </button>
+            </div>
+            {err && <div style={{ fontSize: 11, color: 'var(--danger)', marginTop: 2 }}>{t.rowErrors[err]}</div>}
+          </div>
+        );
+      })}
+
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 6 }}>
+        <button type="button" className="link-action" onClick={addLine}>
+          + {t.addItem2}
+        </button>
+        <span style={{ fontWeight: 800, fontSize: 13 }}>
+          {t.total}: <span style={{ color: 'var(--accent)' }}>{pos.fmt(total)}</span>
+        </span>
+      </div>
+    </div>
+  );
+}
 
 export function BackdateSalesView() {
   const pos = usePos();
   const { t } = pos;
   const fileRef = useRef<HTMLInputElement>(null);
-  const [rows, setRows] = useState<BackdateRow[]>([]);
+  const [orders, setOrders] = useState<BackdateOrder[]>([]);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
 
   const todayStr = localDateStr(new Date());
-  const errors = rows.map((r) => rowError(r, todayStr));
-  const badCount = errors.filter(Boolean).length;
-  const totalQty = rows.reduce((n, r) => n + (r.qty > 0 ? r.qty : 0), 0);
-  const totalAmount = rows.reduce((n, r) => n + (r.qty > 0 && r.unitPrice >= 0 ? r.qty * r.unitPrice : 0), 0);
+  const badCount = orders.filter((o) => firstError(o, todayStr)).length;
+  const grandTotal = orders.reduce((n, o) => n + o.lines.reduce((m, l) => m + lineTotal(l), 0), 0);
 
-  const patch = (key: string, p: Partial<BackdateRow>) => setRows((rs) => rs.map((r) => (r.key === key ? { ...r, ...p } : r)));
-
-  const addRow = () => {
-    // Default the new row's date to the previous row's, so keying in a run
-    // of items for the same day doesn't mean re-picking the date each time.
-    const last = rows[rows.length - 1];
-    setRows((rs) => [
-      ...rs,
-      { key: newRowKey(), date: last?.date ?? todayStr, productId: null, productText: '', qty: 1, unitPrice: 0, payment: last?.payment ?? 'cash' },
+  const addOrder = () => {
+    // New order defaults to the previous order's date/payment, so keying in
+    // a run of orders for the same day doesn't mean re-picking each time.
+    const last = orders[orders.length - 1];
+    setOrders((os) => [
+      ...os,
+      {
+        key: newRowKey(),
+        date: last?.date ?? todayStr,
+        payment: last?.payment ?? 'cash',
+        customerName: '',
+        note: '',
+        lines: [{ key: newRowKey(), productId: null, productText: '', qty: 1, unitPrice: 0 }],
+      },
     ]);
     setNotice(null);
   };
@@ -39,10 +203,9 @@ export function BackdateSalesView() {
     if (!file) return;
     setNotice(null);
     try {
-      const sheet = await readSpreadsheet(file);
-      const loaded = rowsFromSheet(sheet, pos.products);
-      const bad = loaded.filter((r) => rowError(r, todayStr)).length;
-      setRows((rs) => [...rs, ...loaded]);
+      const loaded = ordersFromSheet(await readSpreadsheet(file), pos.products);
+      const bad = loaded.filter((o) => firstError(o, todayStr)).length;
+      setOrders((os) => [...os, ...loaded]);
       setNotice({ kind: bad ? 'error' : 'ok', text: t.importedRows(loaded.length, bad) });
     } catch (err) {
       setNotice({ kind: 'error', text: t.fileReadFailed(err instanceof Error ? err.message : String(err)) });
@@ -52,28 +215,30 @@ export function BackdateSalesView() {
   };
 
   const downloadTemplate = () => {
-    const sample = pos.products.slice(0, 2);
-    exportCSV(
-      'backdated-sales-template.csv',
-      [...t.templateHeaders],
-      sample.length
-        ? sample.map((p, i) => [todayStr, p.code, i + 1, p.price, 'cash'])
-        : [[todayStr, 'PRD-001', 1, '', 'cash']],
-    );
+    const [a, b] = pos.products;
+    const rows: (string | number)[][] = a
+      ? [
+          // Two lines with order no. 1 = one order with two items.
+          [todayStr, a.code, 2, a.price, 'cash', 1, 'Grab', ''],
+          ...(b ? [[todayStr, b.code, 1, b.price, 'cash', 1, 'Grab', '']] : []),
+          [todayStr, a.code, 1, a.price, 'bank', 2, '', ''],
+        ]
+      : [[todayStr, 'PRD-001', 1, '', 'cash', 1, '', '']];
+    exportCSV('backdated-sales-template.csv', [...t.templateHeaders], rows);
   };
 
   const save = async () => {
-    if (badCount > 0 || rows.length === 0) return;
+    if (badCount > 0 || orders.length === 0) return;
     setBusy(true);
     setNotice(null);
-    const { saved, error } = await pos.recordBackdatedSales(rows);
+    const { saved, error } = await pos.recordBackdatedSales(orders);
     setBusy(false);
     if (error) {
-      // Drop only what made it in, so a retry doesn't double-record them.
-      setRows((rs) => rs.slice(saved));
+      // Drop only the orders that made it in, so a retry can't double-record them.
+      setOrders((os) => os.slice(saved));
       setNotice({ kind: 'error', text: t.backdatePartial(saved, error) });
     } else {
-      setRows([]);
+      setOrders([]);
       setNotice({ kind: 'ok', text: t.backdateSaved(saved) });
     }
   };
@@ -89,8 +254,8 @@ export function BackdateSalesView() {
       <p style={{ fontSize: 12.5, color: 'var(--text-muted)', margin: 0, marginBottom: 16 }}>{t.backdateIntro}</p>
 
       <div style={{ display: 'flex', gap: 10, marginBottom: 14, flexWrap: 'wrap' }}>
-        <button type="button" className="btn btn--primary" onClick={addRow}>
-          + {t.addRow}
+        <button type="button" className="btn btn--primary" onClick={addOrder}>
+          + {t.addOrder}
         </button>
         <button type="button" className="btn btn--ghost" onClick={() => fileRef.current?.click()}>
           <Icon name="sheet" size={14} />
@@ -125,119 +290,30 @@ export function BackdateSalesView() {
         </div>
       )}
 
-      <div className="card table-list" style={{ marginBottom: 16, overflowX: 'auto' }}>
-        <div className="grid-head" style={{ gridTemplateColumns: COLS, background: 'transparent', fontSize: 11.5, padding: '14px 20px' }}>
-          <div>{t.colSaleDate}</div>
-          <div>{t.colProduct}</div>
-          <div className="num">{t.colQtySold}</div>
-          <div className="num">{t.colUnitPrice}</div>
-          <div>{t.colPayment}</div>
-          <div className="num">{t.lineTotal}</div>
-          <div />
+      {orders.map((o, i) => (
+        <OrderCard
+          key={o.key}
+          index={i}
+          order={o}
+          todayStr={todayStr}
+          onChange={(next) => setOrders((os) => os.map((x) => (x.key === o.key ? next : x)))}
+          onRemove={() => setOrders((os) => os.filter((x) => x.key !== o.key))}
+        />
+      ))}
+      {orders.length === 0 && (
+        <div className="card" style={{ marginBottom: 16 }}>
+          <p className="empty">{t.noBackdateRows}</p>
         </div>
+      )}
 
-        {rows.map((r, i) => {
-          const err = errors[i];
-          return (
-            <div key={r.key} style={{ borderBottom: '1px solid var(--border-hair)', background: err ? 'var(--danger-bg)' : undefined }}>
-              <div style={{ display: 'grid', gridTemplateColumns: COLS, gap: 12, alignItems: 'center', padding: '10px 20px' }}>
-                <input
-                  className="input input--xs"
-                  type="date"
-                  max={todayStr}
-                  value={r.date}
-                  aria-label={t.colSaleDate}
-                  onChange={(e) => patch(r.key, { date: e.target.value })}
-                />
-                <div>
-                  <select
-                    className="input input--xs"
-                    value={r.productId ?? ''}
-                    aria-label={t.colProduct}
-                    onChange={(e) => {
-                      const p = pos.products.find((x) => x.id === Number(e.target.value));
-                      patch(r.key, { productId: p?.id ?? null, unitPrice: p?.price ?? 0 });
-                    }}
-                  >
-                    <option value="">{t.chooseProduct}</option>
-                    {pos.products.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.code} — {p.name}
-                      </option>
-                    ))}
-                  </select>
-                  {r.productId == null && r.productText && (
-                    <div style={{ fontSize: 10.5, color: 'var(--text-dim)', marginTop: 3 }}>“{r.productText}”</div>
-                  )}
-                </div>
-                <input
-                  className="input input--xs input--right"
-                  type="number"
-                  min="0"
-                  step="any"
-                  value={Number.isNaN(r.qty) ? '' : r.qty}
-                  aria-label={t.colQtySold}
-                  onChange={(e) => patch(r.key, { qty: e.target.value === '' ? NaN : Number(e.target.value) })}
-                />
-                <input
-                  className="input input--xs input--right"
-                  type="number"
-                  min="0"
-                  step="any"
-                  value={Number.isNaN(r.unitPrice) ? '' : r.unitPrice}
-                  aria-label={t.colUnitPrice}
-                  onChange={(e) => patch(r.key, { unitPrice: e.target.value === '' ? NaN : Number(e.target.value) })}
-                />
-                <select
-                  className="input input--xs"
-                  value={r.payment}
-                  aria-label={t.colPayment}
-                  onChange={(e) => patch(r.key, { payment: e.target.value as PaymentKey })}
-                >
-                  {PAYMENTS.map((k) => (
-                    <option key={k} value={k}>
-                      {t.paymentMethods[k]}
-                    </option>
-                  ))}
-                </select>
-                <div className="num" style={{ fontWeight: 700 }}>
-                  {r.qty > 0 && r.unitPrice >= 0 ? pos.fmt(r.qty * r.unitPrice) : '—'}
-                </div>
-                <button
-                  type="button"
-                  className="icon-btn icon-btn--plain"
-                  aria-label={`${t.actionsCol} ${i + 1}`}
-                  onClick={() => setRows((rs) => rs.filter((x) => x.key !== r.key))}
-                >
-                  <Icon name="trash" size={14} />
-                </button>
-              </div>
-              {err && <div style={{ fontSize: 11, color: 'var(--danger)', padding: '0 20px 8px' }}>{t.rowErrors[err]}</div>}
-            </div>
-          );
-        })}
-        {rows.length === 0 && <p className="empty">{t.noBackdateRows}</p>}
-
-        {rows.length > 0 && (
-          <div style={{ display: 'grid', gridTemplateColumns: COLS, gap: 12, padding: '12px 20px', fontWeight: 800, fontSize: 13.5 }}>
-            <div />
-            <div>{t.total}</div>
-            <div className="num">{totalQty}</div>
-            <div />
-            <div />
-            <div className="num" style={{ color: 'var(--accent)' }}>
-              {pos.fmt(totalAmount)}
-            </div>
-            <div />
-          </div>
-        )}
-      </div>
-
-      {rows.length > 0 && (
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 12, marginBottom: 28 }}>
+      {orders.length > 0 && (
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 14, marginBottom: 28 }}>
           {badCount > 0 && <span style={{ fontSize: 12, color: 'var(--danger)' }}>{t.fixRowsFirst(badCount)}</span>}
+          <span style={{ fontWeight: 800 }}>
+            {t.total}: <span style={{ color: 'var(--accent)' }}>{pos.fmt(grandTotal)}</span>
+          </span>
           <button type="button" className="btn btn--primary" disabled={busy || badCount > 0} onClick={() => void save()}>
-            {busy ? t.savingBackdated : t.saveBackdated(rows.length)}
+            {busy ? t.savingBackdated : t.saveBackdated(orders.length)}
           </button>
         </div>
       )}
@@ -253,7 +329,8 @@ export function BackdateSalesView() {
                 {s.items.map((it) => `${it.productName} × ${it.qty}`).join(', ')}
               </div>
               <div style={{ fontSize: 10.5, color: 'var(--text-dim)' }}>
-                {localDateStr(new Date(s.createdAt))} · {t.paymentMethods[s.paymentMethod]} · {s.ref}
+                {localDateStr(new Date(s.createdAt))} · {t.paymentMethods[s.paymentMethod]}
+                {s.customerName ? ` · ${s.customerName}` : ''} · {s.ref}
               </div>
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>

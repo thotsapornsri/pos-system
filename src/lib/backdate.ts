@@ -3,20 +3,28 @@ import { localDateStr } from './salesStats';
 
 export type PaymentKey = 'cash' | 'card' | 'bank';
 
-/** One editable line on the backdated-sales screen — keyed in by hand or
- * produced from an uploaded Excel/CSV row. Becomes one `sales` record. */
-export interface BackdateRow {
+/** One item line inside a backdated order. */
+export interface BackdateLine {
   key: string;
-  date: string; // YYYY-MM-DD ('' when unparseable)
   productId: number | null;
-  /** What the file said, kept so an unmatched product can be shown/fixed. */
+  /** What the file said, kept so an unmatched item can be shown/fixed. */
   productText: string;
   qty: number;
   unitPrice: number;
-  payment: PaymentKey;
 }
 
-export type RowError = 'badDate' | 'futureDate' | 'unknownProduct' | 'badQty' | 'badPrice';
+/** One backdated order — keyed in by hand or grouped from uploaded rows.
+ * Becomes one `sales` record with one sale_items row per line. */
+export interface BackdateOrder {
+  key: string;
+  date: string; // YYYY-MM-DD ('' when unparseable)
+  payment: PaymentKey;
+  customerName: string;
+  note: string;
+  lines: BackdateLine[];
+}
+
+export type RowError = 'badDate' | 'futureDate' | 'unknownProduct' | 'badQty' | 'badPrice' | 'noLines';
 
 let seq = 0;
 export function newRowKey(): string {
@@ -24,13 +32,23 @@ export function newRowKey(): string {
   return `r${Date.now().toString(36)}${seq}`;
 }
 
-export function rowError(r: BackdateRow, todayStr = localDateStr(new Date())): RowError | null {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(r.date)) return 'badDate';
-  if (r.date > todayStr) return 'futureDate';
-  if (r.productId == null) return 'unknownProduct';
-  if (!(r.qty > 0)) return 'badQty';
-  if (!(r.unitPrice >= 0) || Number.isNaN(r.unitPrice)) return 'badPrice';
+export function orderError(o: BackdateOrder, todayStr = localDateStr(new Date())): RowError | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(o.date)) return 'badDate';
+  if (o.date > todayStr) return 'futureDate';
+  if (o.lines.length === 0) return 'noLines';
   return null;
+}
+
+export function lineError(l: BackdateLine): RowError | null {
+  if (l.productId == null) return 'unknownProduct';
+  if (!(l.qty > 0)) return 'badQty';
+  if (!(l.unitPrice >= 0) || Number.isNaN(l.unitPrice)) return 'badPrice';
+  return null;
+}
+
+/** Order-level problem first, else the first bad line's. */
+export function firstError(o: BackdateOrder, todayStr?: string): RowError | null {
+  return orderError(o, todayStr) ?? o.lines.map(lineError).find(Boolean) ?? null;
 }
 
 function pad(n: number): string {
@@ -83,31 +101,50 @@ export function matchProduct(text: string, products: Product[]): Product | undef
   return products.find((p) => p.code.toLowerCase() === s) ?? products.find((p) => p.name.trim().toLowerCase() === s);
 }
 
-/** Column order (header row optional, auto-skipped): date, product code or
- * menu name, qty, unit price (blank = current net price), payment
- * (cash/card/bank, blank = cash). Fully blank rows are ignored. */
-export function rowsFromSheet(sheet: unknown[][], products: Product[]): BackdateRow[] {
-  const out: BackdateRow[] = [];
+/** Column order (header row optional, auto-skipped):
+ *   A date · B product code or menu name · C qty · D unit price (blank =
+ *   current net price) · E payment (blank = cash) · F order no. · G customer
+ *   · H note
+ * Rows sharing the same non-blank order no. become one order with several
+ * items (date/payment/customer/note taken from that order's first row);
+ * a blank order no. makes the row its own one-item order, which is how
+ * files from the earlier one-row-per-sale template still import. */
+export function ordersFromSheet(sheet: unknown[][], products: Product[]): BackdateOrder[] {
+  const orders: BackdateOrder[] = [];
+  const byNo = new Map<string, BackdateOrder>();
   sheet.forEach((cells, i) => {
-    const [dateC, prodC, qtyC, priceC, payC] = cells;
-    const blank = cells.every((c) => c == null || String(c).trim() === '');
-    if (blank) return;
+    const [dateC, prodC, qtyC, priceC, payC, orderC, custC, noteC] = cells;
+    if (cells.every((c) => c == null || String(c).trim() === '')) return;
     const date = parseDateCell(dateC);
     if (i === 0 && !date) return; // header row
     const productText = String(prodC ?? '').trim();
     const product = matchProduct(productText, products);
     const price = parseNum(priceC);
-    out.push({
+    const line: BackdateLine = {
       key: newRowKey(),
-      date,
       productId: product?.id ?? null,
       productText,
       qty: parseNum(qtyC),
       unitPrice: Number.isNaN(price) ? (product?.price ?? 0) : price,
+    };
+    const orderNo = String(orderC ?? '').trim();
+    const existing = orderNo ? byNo.get(orderNo) : undefined;
+    if (existing) {
+      existing.lines.push(line);
+      return;
+    }
+    const order: BackdateOrder = {
+      key: newRowKey(),
+      date,
       payment: parsePayment(payC),
-    });
+      customerName: String(custC ?? '').trim(),
+      note: String(noteC ?? '').trim(),
+      lines: [line],
+    };
+    orders.push(order);
+    if (orderNo) byNo.set(orderNo, order);
   });
-  return out;
+  return orders;
 }
 
 /** Minimal RFC-4180 CSV reader (quotes, escaped quotes, CRLF), for the

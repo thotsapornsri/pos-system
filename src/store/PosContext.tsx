@@ -60,7 +60,7 @@ import {
   useUpdateAccentMutation,
 } from './queries/useStoreSettings';
 import { SALES_KEY, deleteSaleRow, insertSale, updateSaleRpc, useSalesQuery, type Sale, type SaleEdit } from './queries/useSales';
-import { createdAtFor, type BackdateRow } from '../lib/backdate';
+import { createdAtFor, type BackdateOrder } from '../lib/backdate';
 import {
   EMPTY_STORE_PAYMENT,
   STORE_PAYMENT_KEY,
@@ -363,9 +363,10 @@ export interface PosApi extends PosState {
   addToCart: (id: number) => void;
   decQty: (id: number) => void;
   completeSale: (paymentMethod: 'cash' | 'card' | 'bank', ref: string) => void;
-  /** Saves each (already-validated) row as its own backdated sale. Resolves
-   * with how many were saved and the first error, if any stopped it. */
-  recordBackdatedSales: (rows: BackdateRow[]) => Promise<{ saved: number; error: string | null }>;
+  /** Saves each (already-validated) order as one backdated sale with all its
+   * lines. Resolves with how many orders were saved and the first error, if
+   * any stopped it (orders before it are already saved). */
+  recordBackdatedSales: (orders: BackdateOrder[]) => Promise<{ saved: number; error: string | null }>;
   deleteSale: (id: string) => void;
   /** Owner-only. Resolves with an error message, or null on success. */
   updateSale: (id: string, edit: SaleEdit) => Promise<string | null>;
@@ -659,24 +660,29 @@ export function PosProvider({ children }: { children: ReactNode }) {
   // dashboard count them on that day. Deliberately does NOT touch stock or
   // the movements ledger — those sales already happened physically, and
   // the current stock count presumably already reflects them.
-  const recordBackdatedSales = async (rows: BackdateRow[]): Promise<{ saved: number; error: string | null }> => {
+  const recordBackdatedSales = async (orders: BackdateOrder[]): Promise<{ saved: number; error: string | null }> => {
     let saved = 0;
     let error: string | null = null;
-    for (const r of rows) {
-      const p = products.find((x) => x.id === r.productId);
-      if (!p) continue;
-      const total = Math.round(r.unitPrice * r.qty * 100) / 100;
+    for (const o of orders) {
+      const items = o.lines.flatMap((l) => {
+        const p = products.find((x) => x.id === l.productId);
+        return p ? [{ productId: p.id, productName: p.name, qty: l.qty, unitPrice: l.unitPrice, lineTotal: Math.round(l.qty * l.unitPrice * 100) / 100 }] : [];
+      });
+      if (items.length === 0) continue;
+      const total = Math.round(items.reduce((n, it) => n + it.lineTotal, 0) * 100) / 100;
       const subtotal = total / (1 + storeSettings.taxRate / 100);
       try {
         await insertSale({
-          ref: `BK-${r.date.replace(/-/g, '')}-${Math.random().toString(36).slice(2, 7).toUpperCase()}`,
+          ref: `BK-${o.date.replace(/-/g, '')}-${Math.random().toString(36).slice(2, 7).toUpperCase()}`,
           cashierName: state.currentUser?.name ?? '',
-          paymentMethod: r.payment,
+          paymentMethod: o.payment,
           subtotal,
           tax: total - subtotal,
           total,
-          createdAt: createdAtFor(r.date),
-          items: [{ productId: p.id, productName: p.name, qty: r.qty, unitPrice: r.unitPrice, lineTotal: total }],
+          createdAt: createdAtFor(o.date),
+          customerName: o.customerName.trim(),
+          note: o.note.trim(),
+          items,
         });
         saved += 1;
       } catch (err) {
