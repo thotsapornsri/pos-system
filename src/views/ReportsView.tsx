@@ -74,6 +74,16 @@ function ReportTable({
   );
 }
 
+/** Delivery-platform orders stand out in the report: Grab in green,
+ * LINE MAN in blue. Matches loosely (case, spaces, hyphens, Thai spelling)
+ * since the name is typed freely at checkout. */
+function customerStyle(name: string): { color?: string; fontWeight?: number } {
+  const n = name.toLowerCase().replace(/[\s\-_.]/g, '');
+  if (n.includes('grab') || n.includes('แกร็บ') || n.includes('แกรบ')) return { color: '#00B14F', fontWeight: 700 };
+  if (n.includes('lineman') || n.includes('ไลน์แมน') || n.includes('ไลน์แมน')) return { color: '#1E6BD6', fontWeight: 700 };
+  return {};
+}
+
 /** One order (sale) inside an expanded day — click to see its items. */
 function OrderRow({ sale }: { sale: Sale }) {
   const pos = usePos();
@@ -111,7 +121,7 @@ function OrderRow({ sale }: { sale: Sale }) {
         <span style={{ color: 'var(--text-muted)' }}>{time}</span>
         <span style={{ fontWeight: 700 }}>{sale.ref}</span>
         <span style={{ minWidth: 0 }}>
-          <span className="truncate" style={{ display: 'block' }}>{sale.customerName || '—'}</span>
+          <span className="truncate" style={{ display: 'block', ...customerStyle(sale.customerName) }}>{sale.customerName || '—'}</span>
           {sale.note && (
             <span className="truncate" style={{ display: 'block', fontSize: 11, color: 'var(--text-dim)' }}>
               {t.saleNote}: {sale.note}
