@@ -153,13 +153,13 @@ export function SalesView() {
         {cartLines.length > 0 ? (
           <>
             <div className="cart__lines">
-              {cartLines.map((line) => (
+              {cartLines.map((line, idx) => (
                 <div key={line.product.id} className="cart__line">
                   <div
-                    className="avatar"
-                    style={{ width: 38, height: 38, borderRadius: 9, background: line.product.grad, fontSize: 14, fontFamily: 'var(--font-display)' }}
+                    aria-hidden="true"
+                    style={{ width: 22, flex: 'none', textAlign: 'center', fontSize: 13, fontWeight: 700, color: 'var(--text-dim)' }}
                   >
-                    {line.product.initial}
+                    {idx + 1}.
                   </div>
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div className="truncate" style={{ fontSize: 12.5, fontWeight: 700 }}>
